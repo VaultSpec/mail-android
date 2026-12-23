@@ -272,7 +272,7 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
         DrawerHeading("Sections")
         for (s in box.sections.filterNot { it.hidden }) {
             val p = Place.InSection(s.id)
-            DrawerItem(s.name, place == p, box.unread(p), onClick = { go(p) }) { SectionDot(s.ink(), 8.dp) }
+            DrawerItem(s.name, place == p, box.unread(p), onClick = { go(p) }) { SectionMark(s, 18.dp) }
         }
         DrawerHeading("Folders")
         DrawerItem("Starred", place == Place.Starred, 0, onClick = { go(Place.Starred) }) { DrawerIcon(Lucide.Star) }
@@ -388,7 +388,7 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
                                 Icon(Lucide.Menu, "Sections and folders", tint = p.text)
                             }
                         }
-                        if (section != null) { SectionDot(section.ink(), 10.dp); Spacer(Modifier.width(Space.md)) }
+                        if (section != null) { SectionMark(section, 24.dp); Spacer(Modifier.width(Space.md)) }
                         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                     }
                     if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium, color = p.muted)
@@ -491,7 +491,7 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                 Row(Modifier.padding(top = Space.md).heightIn(min = 40.dp).clip(Pill).background(p.raised).border(1.dp, p.outline, Pill)
                         .clickable(role = Role.Button, onClickLabel = "Move to another section") { moving = true }
                         .padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SectionDot(section.ink(), 8.dp)
+                    SectionMark(section, 18.dp)
                     Spacer(Modifier.width(Space.sm))
                     Text(section.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.width(Space.xs))
@@ -577,7 +577,7 @@ private fun WhyHere(section: Section, placed: Placement, onFix: () -> Unit) {
             .padding(start = Space.lg, end = Space.xs, top = Space.xs, bottom = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SectionDot(section.ink(), 8.dp)
+        SectionMark(section, 18.dp)
         Spacer(Modifier.width(Space.md))
         Text(buildAnnotatedString {
             append("In ")
@@ -602,7 +602,7 @@ private fun MoveSheet(box: MailboxState, m: Message, current: String, onPick: (S
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).background(if (on) p.pressed else Color.Transparent)
                     .clickable(role = Role.RadioButton) { onPick(s.id, always) }.semantics { selected = on }.padding(horizontal = Space.md),
                 verticalAlignment = Alignment.CenterVertically) {
-                SectionDot(s.ink(), 9.dp)
+                SectionMark(s, 20.dp)
                 Spacer(Modifier.width(Space.md))
                 Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                 if (on) Icon(Lucide.Check, "Current section", Modifier.size(18.dp), tint = p.text)
@@ -659,7 +659,7 @@ private fun RulesScreen(box: MailboxState, onMenu: (() -> Unit)?) {
                 Spacer(Modifier.width(Space.md))
                 if (s != null) {
                     Row(Modifier.clip(Pill).background(p.raised).padding(horizontal = Space.md, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SectionDot(s.ink(), 7.dp); Spacer(Modifier.width(6.dp))
+                        SectionMark(s, 15.dp); Spacer(Modifier.width(6.dp))
                         Text(s.name, style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -670,8 +670,10 @@ private fun RulesScreen(box: MailboxState, onMenu: (() -> Unit)?) {
 
 // ─── Parts ───────────────────────────────────────────────────────────────────
 
+/** A section's icon in its own ink. Always shown beside the section's name, so screen readers skip it. */
 @Composable
-fun SectionDot(color: Color, size: androidx.compose.ui.unit.Dp) = Box(Modifier.size(size).clip(CircleShape).background(color))
+fun SectionMark(section: Section, size: androidx.compose.ui.unit.Dp = 18.dp) =
+    Icon(Lucide.section(Sorter.iconOf(section)), null, Modifier.size(size), tint = section.ink())
 
 @Composable
 fun Avatar(name: String, email: String, size: androidx.compose.ui.unit.Dp) {
@@ -706,10 +708,9 @@ private fun SecondaryButton(label: String, icon: ImageVector, onClick: () -> Uni
 }
 
 @Composable
-private fun ToolButton(icon: ImageVector?, label: String, dot: Color? = null, tint: Color? = null, onClick: () -> Unit) {
+private fun ToolButton(icon: ImageVector, label: String, tint: Color? = null, onClick: () -> Unit) {
     IconButton(onClick, Modifier.semantics { contentDescription = label }) {
-        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = tint ?: Palette.muted)
-        else Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { SectionDot(dot ?: Palette.muted, 10.dp) }
+        Icon(icon, null, Modifier.size(20.dp), tint = tint ?: Palette.muted)
     }
 }
 

@@ -13,6 +13,8 @@ data class Section(
     val name: String,
     /** "var(--text)" for Primary (the text colour), otherwise #rrggbb. Shared with the web app's settings. */
     val color: String,
+    /** One of [Sorter.SECTION_ICONS]. Missing on sections saved before icons existed: use [Sorter.iconOf]. */
+    val icon: String? = null,
     val description: String,
     val builtin: Boolean,
     val hidden: Boolean,
@@ -48,13 +50,23 @@ object Sorter {
     /** Colours offered for new sections, in the web app's order. */
     val PALETTE = listOf(TEXT_COLOR, "#4f7bff", "#34d399", "#22d3ee", "#ffb020", "#ff3d86", "#a3e635", "#ff6a45", "#c084fc", "#ffd23f", "#f472b6")
 
+    /** Icons a section can have (Lucide names), as on the web. The first six are the built-in sections' own. */
+    val SECTION_ICONS = listOf("user", "briefcase", "receipt", "bell", "newspaper", "users", "tag", "plane", "house", "landmark", "shopping-bag",
+                               "graduation-cap", "heart-pulse", "code", "car", "gamepad-2", "utensils", "star")
+
+    private val BUILTIN_ICONS = mapOf("primary" to "user", "work" to "briefcase", "transactional" to "receipt", "updates" to "bell",
+                                      "newsletters" to "newspaper", "social" to "users")
+
+    /** A section's icon, with a fallback for sections saved before icons (or with one this version doesn't know). */
+    fun iconOf(section: Section): String = section.icon?.takeIf { it in SECTION_ICONS } ?: BUILTIN_ICONS[section.id] ?: "tag"
+
     val DEFAULT_SECTIONS = listOf(
-        Section("primary", "Primary", TEXT_COLOR, "People you know and mail that needs you.", builtin = true, hidden = false),
-        Section("work", "Work", "#4f7bff", "Colleagues, clients and the tools you work in.", builtin = true, hidden = false),
-        Section("transactional", "Transactional", "#34d399", "Receipts, orders, payments, bookings and sign-in codes.", builtin = true, hidden = false),
-        Section("updates", "Updates", "#22d3ee", "Notifications and alerts from services you use.", builtin = true, hidden = false),
-        Section("newsletters", "Newsletters", "#ffb020", "Mailing lists and newsletters you subscribed to.", builtin = true, hidden = false),
-        Section("social", "Social", "#ff3d86", "Social networks and community sites.", builtin = true, hidden = false),
+        Section("primary", "Primary", TEXT_COLOR, "user", "People you know and mail that needs you.", builtin = true, hidden = false),
+        Section("work", "Work", "#4f7bff", "briefcase", "Colleagues, clients and the tools you work in.", builtin = true, hidden = false),
+        Section("transactional", "Transactional", "#34d399", "receipt", "Receipts, orders, payments, bookings and sign-in codes.", builtin = true, hidden = false),
+        Section("updates", "Updates", "#22d3ee", "bell", "Notifications and alerts from services you use.", builtin = true, hidden = false),
+        Section("newsletters", "Newsletters", "#ffb020", "newspaper", "Mailing lists and newsletters you subscribed to.", builtin = true, hidden = false),
+        Section("social", "Social", "#ff3d86", "users", "Social networks and community sites.", builtin = true, hidden = false),
     )
 
     fun domainOf(email: String) = email.substring(email.lastIndexOf('@') + 1).lowercase()

@@ -137,4 +137,14 @@ class VectorTest {
         val rules = { k: String -> json.decodeFromJsonElement(ListSerializer(Rule.serializer()), a.getValue(k)) }
         assertEquals(rules("after"), Sorter.addRule(rules("before"), json.decodeFromJsonElement(Rule.serializer(), a.getValue("add"))))
     }
+
+    @Test fun sectionIconsFallBackForOlderSettings() {
+        // Sections saved before icons existed have no "icon"; built-ins get their own, sections you made get a tag
+        val old = json.decodeFromString(ListSerializer(Section.serializer()),
+            """[{"id":"work","name":"Work","color":"#4f7bff","description":"","builtin":true,"hidden":false},
+                {"id":"s-1","name":"Travel","color":"#a3e635","description":"","builtin":false,"hidden":false},
+                {"id":"s-2","name":"Kids","color":"#a3e635","icon":"rocket","description":"","builtin":false,"hidden":false}]""")
+        assertEquals(listOf("briefcase", "tag", "tag"), old.map(Sorter::iconOf))
+        assertEquals(listOf("user", "briefcase", "receipt", "bell", "newspaper", "users"), Sorter.DEFAULT_SECTIONS.map(Sorter::iconOf))
+    }
 }

@@ -5,6 +5,7 @@
       "id": "primary",
       "name": "Primary",
       "color": "var(--text)",
+      "icon": "user",
       "description": "People you know and mail that needs you.",
       "builtin": true,
       "hidden": false
@@ -13,6 +14,7 @@
       "id": "work",
       "name": "Work",
       "color": "#4f7bff",
+      "icon": "briefcase",
       "description": "Colleagues, clients and the tools you work in.",
       "builtin": true,
       "hidden": false
@@ -21,6 +23,7 @@
       "id": "transactional",
       "name": "Transactional",
       "color": "#34d399",
+      "icon": "receipt",
       "description": "Receipts, orders, payments, bookings and sign-in codes.",
       "builtin": true,
       "hidden": false
@@ -29,6 +32,7 @@
       "id": "updates",
       "name": "Updates",
       "color": "#22d3ee",
+      "icon": "bell",
       "description": "Notifications and alerts from services you use.",
       "builtin": true,
       "hidden": false
@@ -37,6 +41,7 @@
       "id": "newsletters",
       "name": "Newsletters",
       "color": "#ffb020",
+      "icon": "newspaper",
       "description": "Mailing lists and newsletters you subscribed to.",
       "builtin": true,
       "hidden": false
@@ -45,6 +50,7 @@
       "id": "social",
       "name": "Social",
       "color": "#ff3d86",
+      "icon": "users",
       "description": "Social networks and community sites.",
       "builtin": true,
       "hidden": false
