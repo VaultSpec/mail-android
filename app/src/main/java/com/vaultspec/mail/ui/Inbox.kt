@@ -70,6 +70,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -94,6 +95,11 @@ import androidx.compose.ui.unit.dp
 import com.vaultspec.mail.data.Folder
 import com.vaultspec.mail.data.Message
 import com.vaultspec.mail.data.SampleMail
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import com.vaultspec.mail.sort.Person
+import com.vaultspec.mail.data.MailSession
 import com.vaultspec.mail.sort.Placement
 import com.vaultspec.mail.sort.Rule
 import com.vaultspec.mail.sort.Section
@@ -118,8 +124,11 @@ sealed interface Place {
 
 private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), FILES("Has attachment") }
 
-/** The sample inbox, held in memory: moves, rules and stars last until the app closes, as on the web. */
-class MailboxState(inbox: SampleMail.Inbox) {
+/**
+ * The mailbox the screens show. The sample inbox is held in memory (moves, rules and stars last until the app closes,
+ * as on the web). A signed-in mailbox starts empty: reading your mail on the phone comes in the next update.
+ */
+class MailboxState(inbox: SampleMail.Inbox, val live: Boolean = false, val addresses: List<String> = emptyList()) {
     val me = inbox.me
     val contacts = inbox.contacts
     val messages = mutableStateListOf<Message>().apply { addAll(inbox.messages.sortedByDescending { it.date }) }
@@ -158,15 +167,22 @@ class MailboxState(inbox: SampleMail.Inbox) {
 // ─── App ─────────────────────────────────────────────────────────────────────
 
 /** Keeps the inbox, the open place and the open message through rotation, theme changes and resizing. */
-class MailViewModel(app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
-    val box = MailboxState(SampleMail.load(app))
+class MailViewModel(private val app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
+    private var made: MailboxState? = null
     var place by mutableStateOf<Place>(Place.InSection("primary"))
     var openId by mutableStateOf<String?>(null)
+
+    fun box(live: MailSession?): MailboxState = made ?: (if (live == null) MailboxState(SampleMail.load(app)) else {
+        val name = live.account.username ?: live.addresses.firstOrNull().orEmpty()
+        MailboxState(SampleMail.Inbox(Person(name, live.addresses.firstOrNull().orEmpty()), emptyList(), emptyList(), emptyList()), true, live.addresses)
+    }).also { made = it }
 }
 
+/** The mailbox: [live] when signed in, null for the sample inbox. [onLeave] signs out, or leaves the sample. */
 @Composable
-fun MailApp(vm: MailViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
-    val box = vm.box
+fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
+    val vm: MailViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = live?.account?.id ?: "sample")
+    val box = remember(vm) { vm.box(live) }
     var place by vm::place
     var openId by vm::openId
     val snackbar = remember { SnackbarHostState() }
@@ -174,7 +190,7 @@ fun MailApp(vm: MailViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
 
     fun open(m: Message) { openId = m.id; box.update(m.id) { it.copy(unread = false) } }
     fun go(p: Place) { place = p; openId = null }
-    fun later(what: String) = scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar("$what comes with sign-in, in the next update.") }
+    fun later(what: String) = scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar("$what comes in a later update.") }
     fun toFolder(m: Message, folder: Folder, said: String) {
         val before = m.folder
         box.update(m.id) { it.copy(folder = folder.id) }
@@ -209,7 +225,7 @@ fun MailApp(vm: MailViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(288.dp).fillMaxHeight().background(Palette.side).windowInsetsPadding(WindowInsets.systemBars)) {
-                    Drawer(box, place, ::go, onCompose = { later("Writing mail") })
+                    Drawer(box, place, ::go, onCompose = { later("Writing mail") }, onLeave = onLeave)
                 }
                 VerticalRule()
                 Box(Modifier.width(380.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
@@ -230,7 +246,7 @@ fun MailApp(vm: MailViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 drawerContent = {
                     ModalDrawerSheet(drawerContainerColor = Palette.side, drawerShape = RoundedCornerShape(topEnd = Radius.large, bottomEnd = Radius.large),
                                      modifier = Modifier.width(304.dp)) {
-                        Drawer(box, place, { scope.launch { drawer.close() }; go(it) }, onCompose = { scope.launch { drawer.close() }; later("Writing mail") })
+                        Drawer(box, place, { scope.launch { drawer.close() }; go(it) }, onCompose = { scope.launch { drawer.close() }; later("Writing mail") }, onLeave = onLeave)
                     }
                 },
             ) {
@@ -260,7 +276,9 @@ private fun VerticalRule() = Box(Modifier.width(1.dp).fillMaxHeight().background
 // ─── Drawer ──────────────────────────────────────────────────────────────────
 
 @Composable
-private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompose: () -> Unit) {
+private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompose: () -> Unit, onLeave: suspend () -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = Space.md, vertical = Space.lg)) {
         Row(Modifier.padding(start = Space.sm, bottom = Space.lg), verticalAlignment = Alignment.CenterVertically) {
             MailLogo(30.dp)
@@ -293,9 +311,31 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
                 Text(box.me.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(box.me.email, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            IconButton({ if (box.live) confirming = true else scope.launch { onLeave() } }) {
+                Icon(Lucide.LogOut, if (box.live) "Sign out" else "Leave sample mail", Modifier.size(18.dp), tint = Palette.muted)
+            }
         }
-        Text("Sample mail: every person and message here is made up.", style = MaterialTheme.typography.bodySmall, color = Palette.muted,
-             modifier = Modifier.padding(start = Space.sm, top = Space.md, end = Space.sm))
+        if (box.live) {
+            for (a in box.addresses.drop(1)) {
+                Text(a, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                     modifier = Modifier.padding(start = 64.dp, top = Space.xs, end = Space.sm))
+            }
+            Text("Your keys were opened on this phone. Mail you receive shows here in the next update.",
+                 style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(start = Space.sm, top = Space.md, end = Space.sm))
+        } else {
+            Text("Sample mail: every person and message here is made up.", style = MaterialTheme.typography.bodySmall, color = Palette.muted,
+                 modifier = Modifier.padding(start = Space.sm, top = Space.md, end = Space.sm))
+        }
+        if (confirming) {
+            AlertDialog(
+                onDismissRequest = { confirming = false },
+                containerColor = Palette.raised,
+                title = { Text("Sign out on this phone?") },
+                text = { Text("Your keys and everything Mail stored on this phone are removed. Your mail stays safe on VaultSpec; sign in again to open it.") },
+                confirmButton = { TextButton({ confirming = false; scope.launch { onLeave() } }) { Text("Sign out", color = Palette.danger) } },
+                dismissButton = { TextButton({ confirming = false }) { Text("Cancel", color = Palette.text) } },
+            )
+        }
         AppearancePicker(Modifier.padding(start = Space.sm, top = Space.lg))
     }
 }
@@ -400,17 +440,23 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
                 }
                 HorizontalDivider(color = p.outline)
             }
-            if (shown.isEmpty()) item { EmptyList(all.isEmpty(), title) }
+            if (shown.isEmpty()) item { EmptyList(all.isEmpty(), title, box.live) }
             items(shown, key = { it.id }) { m -> MessageRow(m, m.id == selectedId) { onOpen(m) } }
         }
     }
 }
 
 @Composable
-private fun EmptyList(nothingHere: Boolean, title: String) {
+private fun EmptyList(nothingHere: Boolean, title: String, live: Boolean) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Lucide.Inbox, null, Modifier.size(28.dp), tint = Palette.faint)
         Spacer(Modifier.height(Space.md))
+        if (live && nothingHere) {
+            Text("Your mail comes to this phone next", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+            Text("Reading mail here arrives in the next update. Until then, it's waiting for you, encrypted, at mail.vaultspec.me.",
+                 style = MaterialTheme.typography.bodySmall, color = Palette.muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
+            return@Column
+        }
         Text(if (nothingHere) "Nothing in $title" else "No mail matches", style = MaterialTheme.typography.titleSmall)
         Text(if (nothingHere) "Mail you move here, or that a rule sends here, shows up in this list." else "Try another word, or clear the filter.",
              style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = Space.xs))
@@ -539,7 +585,7 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
             }
             if (m.folder == "inbox" && section != null) WhyHere(section, placed) { moving = true }
             Row(Modifier.padding(top = Space.xl)) {
-                SecondaryButton("Reply", Lucide.Reply) { actions.reply(m) }
+                SecondaryButton("Reply", Lucide.Reply, { actions.reply(m) })
             }
         }
     }
@@ -685,9 +731,10 @@ fun Avatar(name: String, email: String, size: androidx.compose.ui.unit.Dp) {
 
 /** The one primary action: a violet pill, as on the web. */
 @Composable
-fun PrimaryButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, tall: Boolean = false) {
+fun PrimaryButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, tall: Boolean = false, enabled: Boolean = true) {
     Row(
-        modifier.heightIn(min = if (tall) 56.dp else 48.dp).clip(Pill).background(ActionGradient).clickable(role = Role.Button, onClick = onClick)
+        modifier.heightIn(min = if (tall) 56.dp else 48.dp).alpha(if (enabled) 1f else 0.45f).clip(Pill).background(ActionGradient)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
             .padding(horizontal = if (tall) 22.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
@@ -697,12 +744,11 @@ fun PrimaryButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifi
 }
 
 @Composable
-private fun SecondaryButton(label: String, icon: ImageVector, onClick: () -> Unit) {
+fun SecondaryButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = Palette
-    Row(Modifier.heightIn(min = 48.dp).clip(Pill).background(p.raised).border(1.dp, p.outline, Pill).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(16.dp), tint = p.text)
-        Spacer(Modifier.width(Space.sm))
+    Row(modifier.heightIn(min = 48.dp).clip(Pill).background(p.raised).border(1.dp, p.outline, Pill).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        if (icon != null) { Icon(icon, null, Modifier.size(16.dp), tint = p.text); Spacer(Modifier.width(Space.sm)) }
         Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }

@@ -147,4 +147,30 @@ class VectorTest {
         assertEquals(listOf("briefcase", "tag", "tag"), old.map(Sorter::iconOf))
         assertEquals(listOf("user", "briefcase", "receipt", "bell", "newspaper", "users"), Sorter.DEFAULT_SECTIONS.map(Sorter::iconOf))
     }
+
+    /** What the web registers for an address (PUT /v1/addresses/:address/key) opens and verifies here, and the other way round. */
+    @Test fun addressKeysMadeOnTheWebOpenHere() {
+        val a = vsm.getValue("addressKeys").jsonObject
+        val mailKey = a.hex("mailKey")
+        val address = a.getValue("address").str()
+        val opened = VSP.decryptJson(mailKey, envelope(a.getValue("privateKeys")), VSM.AAD.addressPrivateKeys(address))
+        assertEquals(a.getValue("plaintext"), opened)
+        val priv = VSP.json.decodeFromJsonElement(VSP.PrivateKeys.Serialized.serializer(), opened).keys()
+        val pub = VSP.json.decodeFromJsonElement(VSP.PublicKeys.Serialized.serializer(), a.getValue("publicKeys")).keys()
+        assertArrayEquals(pub.encoded, priv.publicKeys().encoded)
+        val signature = VSP.json.decodeFromJsonElement(VSP.Signature.serializer(), a.getValue("signature"))
+        assertEquals(true, VSP.verify(pub, VSM.addressKeyMessage(address, pub), signature))
+        assertEquals(false, VSP.verify(pub, VSM.addressKeyMessage("someone@vaultspec.me", pub), signature))
+        assertThrows(VSP.DecryptionException::class.java) {
+            VSP.decryptJson(mailKey, envelope(a.getValue("privateKeys")), VSM.AAD.addressPrivateKeys("someone@vaultspec.me"))
+        }
+
+        // Made here the way MailSession.ensureAddressKeys makes them: the same JSON shape the web reads
+        val mine = VSP.PrivateKeys.generate()
+        val sealed = VSP.encryptJson(mailKey, VSP.json.encodeToJsonElement(VSP.PrivateKeys.Serialized.serializer(), mine.toJson()).jsonObject,
+                                     VSM.AAD.addressPrivateKeys(address))
+        val back = VSP.decryptJson(mailKey, sealed, VSM.AAD.addressPrivateKeys(address))
+        assertEquals(setOf("v", "xwing", "ed25519", "mldsa65"), back.keys)
+        assertArrayEquals(mine.publicKeys().encoded, VSP.json.decodeFromJsonElement(VSP.PrivateKeys.Serialized.serializer(), back).keys().publicKeys().encoded)
+    }
 }
