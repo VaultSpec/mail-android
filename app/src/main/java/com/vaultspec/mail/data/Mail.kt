@@ -1,0 +1,69 @@
+package com.vaultspec.mail.data
+
+import android.content.Context
+import com.vaultspec.mail.sort.Person
+import com.vaultspec.mail.sort.Rule
+import com.vaultspec.mail.sort.Sortable
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** Where a message lives. Sections only apply in the inbox. */
+enum class Folder(val id: String, val label: String) {
+    INBOX("inbox", "Inbox"), DRAFTS("drafts", "Drafts"), SENT("sent", "Sent"), ARCHIVE("archive", "Archive"),
+    SPAM("spam", "Spam"), TRASH("trash", "Trash");
+
+    companion object { fun of(id: String) = entries.firstOrNull { it.id == id } ?: INBOX }
+}
+
+@Serializable data class Attachment(val name: String, val size: String)
+
+/** A decrypted message as the app shows it. The same shape as the web app's Message (web/src/sorter.ts). */
+@Serializable
+data class Message(
+    val id: String,
+    val from: Person,
+    val to: List<Person> = emptyList(),
+    val subject: String,
+    val body: List<String> = emptyList(),
+    /** Label and value rows of a receipt. */
+    val receipt: List<List<String>> = emptyList(),
+    val attachments: List<Attachment> = emptyList(),
+    /** Epoch milliseconds. */
+    val date: Long = 0,
+    val unread: Boolean = false,
+    val starred: Boolean = false,
+    val folder: String = "inbox",
+    /** Sent between VaultSpec addresses: end-to-end encrypted. Otherwise encrypted on arrival. */
+    val e2e: Boolean = false,
+    val listUnsubscribe: Boolean = false,
+    /** Set when you move one message without making a rule. */
+    val sectionOverride: String? = null,
+) {
+    val sortable get() = Sortable(from, subject, listUnsubscribe, sectionOverride)
+    val preview get() = body.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+}
+
+/** The sample inbox, the same people and messages as the web app's "look around" mode (assets/sample-mail.json). */
+object SampleMail {
+    @Serializable
+    private data class Raw(
+        val id: String, val from: Person, val to: List<Person> = emptyList(), val subject: String, val body: List<String> = emptyList(),
+        val receipt: List<List<String>> = emptyList(), val attachments: List<Attachment> = emptyList(), val minutesAgo: Long,
+        val unread: Boolean = false, val starred: Boolean = false, val folder: String = "inbox", val e2e: Boolean = false,
+        val listUnsubscribe: Boolean = false,
+    )
+
+    @Serializable
+    private data class File(val me: Person, val contacts: List<String>, val rules: List<Rule>, val messages: List<Raw>)
+
+    class Inbox(val me: Person, val contacts: List<String>, val rules: List<Rule>, val messages: List<Message>)
+
+    fun load(context: Context, now: Long = System.currentTimeMillis()): Inbox {
+        val text = context.assets.open("sample-mail.json").use { it.readBytes().decodeToString() }
+        val f = Json { ignoreUnknownKeys = true }.decodeFromString(File.serializer(), text)
+        return Inbox(f.me, f.contacts, f.rules, f.messages.map { r ->
+            Message(r.id, r.from, r.to, r.subject, r.body, r.receipt, r.attachments, now - r.minutesAgo * 60_000, r.unread, r.starred,
+                    r.folder, r.e2e, r.listUnsubscribe)
+        })
+    }
+}

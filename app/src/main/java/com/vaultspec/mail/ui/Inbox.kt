@@ -1,0 +1,761 @@
+package com.vaultspec.mail.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import com.vaultspec.mail.data.Folder
+import com.vaultspec.mail.data.Message
+import com.vaultspec.mail.data.SampleMail
+import com.vaultspec.mail.sort.Placement
+import com.vaultspec.mail.sort.Rule
+import com.vaultspec.mail.sort.Section
+import com.vaultspec.mail.sort.Sorter
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+import kotlinx.coroutines.launch
+
+// ─── State ───────────────────────────────────────────────────────────────────
+
+/** What the list shows: one inbox section, a folder, or starred mail. */
+sealed interface Place {
+    data class InSection(val id: String) : Place
+    data class InFolder(val folder: Folder) : Place
+    data object Starred : Place
+    data object Rules : Place
+}
+
+private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), FILES("Has attachment") }
+
+/** The sample inbox, held in memory: moves, rules and stars last until the app closes, as on the web. */
+class MailboxState(inbox: SampleMail.Inbox) {
+    val me = inbox.me
+    val contacts = inbox.contacts
+    val messages = mutableStateListOf<Message>().apply { addAll(inbox.messages.sortedByDescending { it.date }) }
+    val sections = mutableStateListOf<Section>().apply { addAll(Sorter.DEFAULT_SECTIONS) }
+    val rules = mutableStateListOf<Rule>().apply { addAll(inbox.rules) }
+
+    fun placement(m: Message): Placement = Sorter.classify(m.sortable, rules, sections, contacts)
+    fun section(id: String) = sections.firstOrNull { it.id == id }
+
+    fun inPlace(place: Place): List<Message> = when (place) {
+        is Place.InSection -> messages.filter { it.folder == "inbox" && placement(it).sectionId == place.id }
+        is Place.InFolder -> messages.filter { it.folder == place.folder.id }
+        Place.Starred -> messages.filter { it.starred && it.folder != "trash" }
+        Place.Rules -> emptyList()
+    }
+
+    fun unread(place: Place) = inPlace(place).count { it.unread }
+
+    fun update(id: String, change: (Message) -> Message) {
+        val i = messages.indexOfFirst { it.id == id }
+        if (i >= 0) messages[i] = change(messages[i])
+    }
+
+    /** Move one message, or with [always] every message from its sender (a rule you can edit in Sorting rules). */
+    fun move(m: Message, sectionId: String, always: Boolean) {
+        if (always) {
+            val rule = Rule(UUID.randomUUID().toString(), "sender", m.from.email.lowercase(), sectionId, "you", true)
+            rules.clear(); rules.addAll(Sorter.addRule(rules.toList(), rule))
+            messages.filter { it.from.email.equals(m.from.email, ignoreCase = true) }.forEach { update(it.id) { x -> x.copy(sectionOverride = null) } }
+        } else {
+            update(m.id) { it.copy(sectionOverride = sectionId) }
+        }
+    }
+}
+
+// ─── App ─────────────────────────────────────────────────────────────────────
+
+/** Keeps the inbox, the open place and the open message through rotation, theme changes and resizing. */
+class MailViewModel(app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
+    val box = MailboxState(SampleMail.load(app))
+    var place by mutableStateOf<Place>(Place.InSection("primary"))
+    var openId by mutableStateOf<String?>(null)
+}
+
+@Composable
+fun MailApp(vm: MailViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
+    val box = vm.box
+    var place by vm::place
+    var openId by vm::openId
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    fun open(m: Message) { openId = m.id; box.update(m.id) { it.copy(unread = false) } }
+    fun go(p: Place) { place = p; openId = null }
+    fun later(what: String) = scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar("$what comes with sign-in, in the next update.") }
+    fun toFolder(m: Message, folder: Folder, said: String) {
+        val before = m.folder
+        box.update(m.id) { it.copy(folder = folder.id) }
+        openId = null
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            if (snackbar.showSnackbar(said, actionLabel = "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
+                box.update(m.id) { it.copy(folder = before) }
+        }
+    }
+
+    val actions = ReaderActions(
+        archive = { toFolder(it, Folder.ARCHIVE, "Archived") },
+        spam = { toFolder(it, Folder.SPAM, "Moved to Spam") },
+        delete = { toFolder(it, Folder.TRASH, "Moved to Trash") },
+        star = { m -> box.update(m.id) { it.copy(starred = !it.starred) } },
+        markUnread = { m -> box.update(m.id) { it.copy(unread = true) }; openId = null },
+        move = { m, section, always ->
+            box.move(m, section, always)
+            val name = box.section(section)?.name ?: section
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar(if (always) "Mail from ${m.from.email} will go to $name" else "Moved to $name")
+            }
+        },
+        reply = { later("Replying") },
+    )
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Palette.background)) {
+        val wide = maxWidth >= 840.dp
+        val open = box.messages.firstOrNull { it.id == openId }
+        if (wide) {
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.width(288.dp).fillMaxHeight().background(Palette.side).windowInsetsPadding(WindowInsets.systemBars)) {
+                    Drawer(box, place, ::go, onCompose = { later("Writing mail") })
+                }
+                VerticalRule()
+                Box(Modifier.width(380.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
+                    if (place == Place.Rules) RulesScreen(box, onMenu = null)
+                    else MessageList(box, place, openId, onMenu = null, onOpen = ::open, onCompose = null)
+                }
+                VerticalRule()
+                Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
+                    if (open != null) Reader(box, open, actions, onBack = null) else ReaderEmpty()
+                }
+            }
+        } else {
+            val drawer = rememberDrawerState(DrawerValue.Closed)
+            BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+            BackHandler(!drawer.isOpen && open != null) { openId = null }
+            ModalNavigationDrawer(
+                drawerState = drawer,
+                drawerContent = {
+                    ModalDrawerSheet(drawerContainerColor = Palette.side, drawerShape = RoundedCornerShape(topEnd = Radius.large, bottomEnd = Radius.large),
+                                     modifier = Modifier.width(304.dp)) {
+                        Drawer(box, place, { scope.launch { drawer.close() }; go(it) }, onCompose = { scope.launch { drawer.close() }; later("Writing mail") })
+                    }
+                },
+            ) {
+                val menu = { scope.launch { drawer.open() }; Unit }
+                AnimatedContent(open?.id, label = "reader", transitionSpec = {
+                    if (targetState != null) (slideInHorizontally(tween(260)) { it / 4 } + fadeIn(tween(200))) togetherWith fadeOut(tween(120))
+                    else fadeIn(tween(200)) togetherWith (slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(160)))
+                }) { id ->
+                    val m = box.messages.firstOrNull { it.id == id }
+                    Box(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
+                        when {
+                            m != null -> Reader(box, m, actions, onBack = { openId = null })
+                            place == Place.Rules -> RulesScreen(box, onMenu = menu)
+                            else -> MessageList(box, place, null, onMenu = menu, onOpen = ::open, onCompose = { later("Writing mail") })
+                        }
+                    }
+                }
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 16.dp else 88.dp))
+    }
+}
+
+@Composable
+private fun VerticalRule() = Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.outline))
+
+// ─── Drawer ──────────────────────────────────────────────────────────────────
+
+@Composable
+private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompose: () -> Unit) {
+    Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = Space.md, vertical = Space.lg)) {
+        Row(Modifier.padding(start = Space.sm, bottom = Space.lg), verticalAlignment = Alignment.CenterVertically) {
+            MailLogo(30.dp)
+            Spacer(Modifier.width(Space.md))
+            Text("VaultSpec Mail", style = MaterialTheme.typography.titleMedium)
+        }
+        PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.fillMaxWidth())
+
+        DrawerHeading("Sections")
+        for (s in box.sections.filterNot { it.hidden }) {
+            val p = Place.InSection(s.id)
+            DrawerItem(s.name, place == p, box.unread(p), onClick = { go(p) }) { SectionDot(s.ink(), 8.dp) }
+        }
+        DrawerHeading("Folders")
+        DrawerItem("Starred", place == Place.Starred, 0, onClick = { go(Place.Starred) }) { DrawerIcon(Lucide.Star) }
+        for ((folder, icon) in listOf(Folder.DRAFTS to Lucide.FileText, Folder.SENT to Lucide.Send, Folder.ARCHIVE to Lucide.Archive,
+                                      Folder.SPAM to Lucide.OctagonAlert, Folder.TRASH to Lucide.Trash2)) {
+            val p = Place.InFolder(folder)
+            val count = if (folder == Folder.DRAFTS) box.inPlace(p).size else if (folder == Folder.SPAM) box.unread(p) else 0
+            DrawerItem(folder.label, place == p, count, onClick = { go(p) }) { DrawerIcon(icon) }
+        }
+        Spacer(Modifier.height(Space.lg))
+        DrawerItem("Sorting rules", place == Place.Rules, 0, onClick = { go(Place.Rules) }) { DrawerIcon(Lucide.SlidersHorizontal) }
+
+        HorizontalDivider(Modifier.padding(vertical = Space.md), color = Palette.outline)
+        Row(Modifier.padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(box.me.name, box.me.email, 40.dp)
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                Text(box.me.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(box.me.email, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Text("Sample mail: every person and message here is made up.", style = MaterialTheme.typography.bodySmall, color = Palette.muted,
+             modifier = Modifier.padding(start = Space.sm, top = Space.md, end = Space.sm))
+        AppearancePicker(Modifier.padding(start = Space.sm, top = Space.lg))
+    }
+}
+
+@Composable
+private fun DrawerHeading(text: String) =
+    Text(text, style = MaterialTheme.typography.labelMedium, color = Palette.muted,
+         modifier = Modifier.padding(start = Space.sm, top = Space.xl, bottom = Space.xs).semantics { heading() })
+
+@Composable
+private fun DrawerIcon(icon: ImageVector) = Icon(icon, null, Modifier.size(18.dp), tint = Palette.muted)
+
+@Composable
+private fun DrawerItem(label: String, selected: Boolean, count: Int, onClick: () -> Unit, lead: @Composable () -> Unit) {
+    val p = Palette
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) p.pressed else Color.Transparent)
+            .clickable(role = Role.Tab, onClick = onClick).semantics(mergeDescendants = true) {
+                this.selected = selected
+                if (count > 0) stateDescription = "$count unread"
+            }
+            .padding(horizontal = Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(22.dp), contentAlignment = Alignment.CenterStart) { lead() }
+        Spacer(Modifier.width(Space.sm))
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = if (selected) p.text else p.body)
+        if (count > 0) Text("$count", style = MaterialTheme.typography.labelMedium, color = if (selected) p.text else p.muted)
+    }
+}
+
+@Composable
+private fun AppearancePicker(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val mode = Appearance.mode(context).value
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text("Appearance", style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.weight(1f))
+        Row(Modifier.clip(Pill).border(1.dp, Palette.outline, Pill).padding(3.dp)) {
+            for ((value, icon, label) in listOf(Triple(Appearance.SYSTEM, Lucide.Monitor, "Same as Android"),
+                                                Triple(Appearance.LIGHT, Lucide.Sun, "Light"), Triple(Appearance.DARK, Lucide.Moon, "Dark"))) {
+                val on = mode == value
+                Box(Modifier.size(40.dp).clip(CircleShape).background(if (on) Palette.raised else Color.Transparent)
+                        .clickable(role = Role.RadioButton) { Appearance.set(context, value) }
+                        .semantics { contentDescription = label; selected = on },
+                    contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(16.dp), tint = if (on) Palette.text else Palette.muted)
+                }
+            }
+        }
+    }
+}
+
+// ─── List ────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun MessageList(box: MailboxState, place: Place, selectedId: String?, onMenu: (() -> Unit)?, onOpen: (Message) -> Unit,
+                        onCompose: (() -> Unit)?) {
+    val p = Palette
+    var query by remember(place) { mutableStateOf("") }
+    var filter by remember(place) { mutableStateOf(Filter.ALL) }
+    val section = (place as? Place.InSection)?.let { box.section(it.id) }
+    val (title, description) = when (place) {
+        is Place.InSection -> (section?.name ?: "") to "${section?.description ?: ""} Sorted on this device."
+        is Place.InFolder -> place.folder.label to when (place.folder) {
+            Folder.SPAM -> "Mail that looked like spam when it arrived. Nothing here is opened for you."
+            Folder.TRASH -> "Deleted mail."
+            else -> null
+        }
+        Place.Starred -> "Starred" to null
+        Place.Rules -> "" to null
+    }
+    val all = box.inPlace(place)
+    val shown = all.filter { m ->
+        (filter != Filter.UNREAD || m.unread) && (filter != Filter.FILES || m.attachments.isNotEmpty()) &&
+            (query.isBlank() || listOf(m.from.name, m.from.email, m.subject, m.preview).any { it.contains(query.trim(), ignoreCase = true) })
+    }
+
+    Scaffold(
+        containerColor = p.background,
+        contentWindowInsets = WindowInsets(0),
+        floatingActionButton = { if (onCompose != null) PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.navigationBarsPadding(), tall = true) },
+    ) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(bottom = 120.dp)) {
+            item {
+                Column(Modifier.padding(start = Space.lg, end = Space.lg, top = Space.sm)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 56.dp)) {
+                        if (onMenu != null) {
+                            IconButton(onMenu, Modifier.padding(end = Space.xs).offset(x = (-12).dp)) {
+                                Icon(Lucide.Menu, "Sections and folders", tint = p.text)
+                            }
+                        }
+                        if (section != null) { SectionDot(section.ink(), 10.dp); Spacer(Modifier.width(Space.md)) }
+                        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                    }
+                    if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium, color = p.muted)
+                    SearchField(query, { query = it }, "Search ${title.ifEmpty { "mail" }}", Modifier.padding(top = Space.lg))
+                    Row(Modifier.padding(top = Space.md, bottom = Space.md).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        for (f in Filter.entries) Chip(f.label, filter == f) { filter = f }
+                    }
+                }
+                HorizontalDivider(color = p.outline)
+            }
+            if (shown.isEmpty()) item { EmptyList(all.isEmpty(), title) }
+            items(shown, key = { it.id }) { m -> MessageRow(m, m.id == selectedId) { onOpen(m) } }
+        }
+    }
+}
+
+@Composable
+private fun EmptyList(nothingHere: Boolean, title: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Lucide.Inbox, null, Modifier.size(28.dp), tint = Palette.faint)
+        Spacer(Modifier.height(Space.md))
+        Text(if (nothingHere) "Nothing in $title" else "No mail matches", style = MaterialTheme.typography.titleSmall)
+        Text(if (nothingHere) "Mail you move here, or that a rule sends here, shows up in this list." else "Try another word, or clear the filter.",
+             style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = Space.xs))
+    }
+}
+
+@Composable
+private fun MessageRow(m: Message, selected: Boolean, onClick: () -> Unit) {
+    val p = Palette
+    Column {
+        Row(
+            Modifier.fillMaxWidth().background(if (selected) p.surface else Color.Transparent).clickable(onClick = onClick)
+                .semantics(mergeDescendants = true) { if (m.unread) stateDescription = "Unread" }
+                .padding(start = Space.lg, end = Space.lg, top = 14.dp, bottom = 14.dp),
+        ) {
+            Box {
+                Avatar(m.from.name, m.from.email, 40.dp)
+                if (m.unread) Box(Modifier.offset(x = (-12).dp).padding(top = 17.dp).size(6.dp).clip(CircleShape).background(p.accentText))
+            }
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.from.name.ifEmpty { m.from.email }, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
+                             fontWeight = if (m.unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (m.starred) { Spacer(Modifier.width(Space.xs)); Icon(Lucide.StarFilled, "Starred", Modifier.size(13.dp), tint = Favorite) }
+                    }
+                    Spacer(Modifier.width(Space.sm))
+                    Text(whenShort(m.date), style = MaterialTheme.typography.labelSmall, fontWeight = if (m.unread) FontWeight.SemiBold else FontWeight.Medium,
+                         color = if (m.unread) p.accentText else p.muted)
+                }
+                Text(m.subject, style = MaterialTheme.typography.bodyMedium, fontWeight = if (m.unread) FontWeight.SemiBold else FontWeight.Normal,
+                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(m.preview, style = MaterialTheme.typography.bodySmall, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                     modifier = Modifier.padding(top = 2.dp))
+                if (m.attachments.isNotEmpty()) {
+                    Row(Modifier.padding(top = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Lucide.Paperclip, null, Modifier.size(13.dp), tint = p.muted)
+                        Spacer(Modifier.width(Space.xs))
+                        Text(if (m.attachments.size == 1) m.attachments[0].name else "${m.attachments.size} files",
+                             style = MaterialTheme.typography.bodySmall, color = p.muted)
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = p.outline)
+    }
+}
+
+// ─── Reader ──────────────────────────────────────────────────────────────────
+
+class ReaderActions(
+    val archive: (Message) -> Unit, val spam: (Message) -> Unit, val delete: (Message) -> Unit, val star: (Message) -> Unit,
+    val markUnread: (Message) -> Unit, val move: (Message, String, Boolean) -> Unit, val reply: (Message) -> Unit,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack: (() -> Unit)?) {
+    val p = Palette
+    val placed = box.placement(m)
+    val section = box.section(placed.sectionId)
+    var moving by remember(m.id) { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) IconButton(onBack) { Icon(Lucide.ArrowLeft, "Back to the list", tint = p.text) }
+            Spacer(Modifier.weight(1f))
+            ToolButton(Lucide.Archive, "Archive") { actions.archive(m) }
+            ToolButton(Lucide.OctagonAlert, "Spam") { actions.spam(m) }
+            ToolButton(Lucide.Trash2, "Delete") { actions.delete(m) }
+            ToolButton(Lucide.MailOpen, "Mark as unread") { actions.markUnread(m) }
+            ToolButton(if (m.starred) Lucide.StarFilled else Lucide.Star, if (m.starred) "Remove star" else "Star", tint = if (m.starred) Favorite else null) { actions.star(m) }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.xl).padding(bottom = 120.dp).widthIn(max = 720.dp)) {
+            Text(m.subject, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = Space.sm).semantics { heading() })
+            if (m.folder == "inbox" && section != null) {
+                Row(Modifier.padding(top = Space.md).heightIn(min = 40.dp).clip(Pill).background(p.raised).border(1.dp, p.outline, Pill)
+                        .clickable(role = Role.Button, onClickLabel = "Move to another section") { moving = true }
+                        .padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionDot(section.ink(), 8.dp)
+                    Spacer(Modifier.width(Space.sm))
+                    Text(section.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.width(Space.xs))
+                    Icon(Lucide.ChevronDown, null, Modifier.size(16.dp), tint = p.muted)
+                }
+            }
+            Row(Modifier.padding(top = Space.xl)) {
+                Avatar(m.from.name, m.from.email, 44.dp)
+                Spacer(Modifier.width(Space.md))
+                Column(Modifier.weight(1f)) {
+                    Text(buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(m.from.name.ifEmpty { m.from.email }) }
+                        if (m.from.name.isNotEmpty()) withStyle(SpanStyle(color = p.muted)) { append("  ${m.from.email}") }
+                    }, style = MaterialTheme.typography.bodyMedium)
+                    Text("To ${m.to.joinToString { it.name.ifEmpty { it.email } }} · ${whenLong(m.date)}", style = MaterialTheme.typography.bodySmall,
+                         color = p.muted, modifier = Modifier.padding(top = 2.dp))
+                    Row(Modifier.padding(top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Lucide.Lock, null, Modifier.size(12.dp), tint = if (m.e2e) p.success else p.muted)
+                        Spacer(Modifier.width(Space.xs))
+                        Text(if (m.e2e) "End-to-end encrypted with post-quantum keys" else "Encrypted on arrival with your post-quantum key",
+                             style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = if (m.e2e) p.success else p.muted)
+                    }
+                }
+            }
+            Column(Modifier.padding(top = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                for (para in m.body) Text(para, style = MaterialTheme.typography.bodyLarge, color = p.body)
+            }
+            if (m.receipt.isNotEmpty()) Receipt(m.receipt)
+            if (m.attachments.isNotEmpty()) {
+                Column(Modifier.padding(top = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    for (a in m.attachments) {
+                        Row(Modifier.clip(RoundedCornerShape(Radius.small)).background(p.surface).border(1.dp, p.outline, RoundedCornerShape(Radius.small))
+                                .padding(Space.md).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(p.raised), contentAlignment = Alignment.Center) {
+                                Icon(Lucide.FileText, null, Modifier.size(18.dp), tint = p.muted)
+                            }
+                            Spacer(Modifier.width(Space.md))
+                            Column {
+                                Text(a.name, style = MaterialTheme.typography.bodyMedium)
+                                Text("${a.size} · encrypted", style = MaterialTheme.typography.bodySmall, color = p.muted)
+                            }
+                        }
+                    }
+                }
+            }
+            if (m.folder == "inbox" && section != null) WhyHere(section, placed) { moving = true }
+            Row(Modifier.padding(top = Space.xl)) {
+                SecondaryButton("Reply", Lucide.Reply) { actions.reply(m) }
+            }
+        }
+    }
+
+    if (moving) {
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet({ moving = false }, sheetState = sheet, containerColor = p.surface) {
+            MoveSheet(box, m, placed.sectionId) { id, always -> moving = false; if (id != placed.sectionId || always) actions.move(m, id, always) }
+        }
+    }
+}
+
+@Composable
+private fun Receipt(rows: List<List<String>>) {
+    val p = Palette
+    Column(Modifier.padding(top = Space.xl).fillMaxWidth().clip(RoundedCornerShape(Radius.small)).border(1.dp, p.outline, RoundedCornerShape(Radius.small))) {
+        rows.forEachIndexed { i, r ->
+            if (i > 0) HorizontalDivider(color = p.outline)
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.md)) {
+                Text(r.getOrElse(0) { "" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = p.muted)
+                Text(r.getOrElse(1) { "" }, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+            }
+        }
+    }
+}
+
+/** "In Transactional because…", with the way to fix it. The web's dashed card. */
+@Composable
+private fun WhyHere(section: Section, placed: Placement, onFix: () -> Unit) {
+    val p = Palette
+    val dashed = Stroke(width = 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+    Row(
+        Modifier.padding(top = Space.xl).fillMaxWidth()
+            .drawBehind { drawRoundRect(p.strong, style = dashed, cornerRadius = CornerRadius(Radius.small.toPx())) }
+            .padding(start = Space.lg, end = Space.xs, top = Space.xs, bottom = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SectionDot(section.ink(), 8.dp)
+        Spacer(Modifier.width(Space.md))
+        Text(buildAnnotatedString {
+            append("In ")
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = p.text)) { append(section.name) }
+            append(" because ${placed.reason}.")
+        }, Modifier.weight(1f).padding(vertical = Space.sm), style = MaterialTheme.typography.bodySmall, color = p.muted)
+        Box(Modifier.heightIn(min = 48.dp).clip(Pill).clickable(role = Role.Button, onClick = onFix).padding(horizontal = Space.md),
+            contentAlignment = Alignment.Center) {
+            Text("Not right?", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = p.accentText)
+        }
+    }
+}
+
+@Composable
+private fun MoveSheet(box: MailboxState, m: Message, current: String, onPick: (String, Boolean) -> Unit) {
+    val p = Palette
+    var always by remember { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xl).navigationBarsPadding()) {
+        Text("Move to section", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = Space.sm, bottom = Space.sm).semantics { heading() })
+        for (s in box.sections.filterNot { it.hidden }) {
+            val on = s.id == current
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).background(if (on) p.pressed else Color.Transparent)
+                    .clickable(role = Role.RadioButton) { onPick(s.id, always) }.semantics { selected = on }.padding(horizontal = Space.md),
+                verticalAlignment = Alignment.CenterVertically) {
+                SectionDot(s.ink(), 9.dp)
+                Spacer(Modifier.width(Space.md))
+                Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                if (on) Icon(Lucide.Check, "Current section", Modifier.size(18.dp), tint = p.text)
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = Space.sm), color = p.outline)
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Checkbox) { always = !always }
+                .padding(horizontal = Space.xs, vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(always, null, colors = CheckboxDefaults.colors(checkedColor = p.accent, checkmarkColor = p.onAccent, uncheckedColor = p.strong))
+            Spacer(Modifier.width(Space.sm))
+            Column {
+                Text("Always for this sender", style = MaterialTheme.typography.bodyLarge)
+                Text("Makes a rule for ${m.from.email}. You can change it in Sorting rules.", style = MaterialTheme.typography.bodySmall, color = p.muted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderEmpty() {
+    Column(Modifier.fillMaxSize().padding(Space.xxl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(Lucide.MailOpen, null, Modifier.size(28.dp), tint = Palette.muted)
+        Spacer(Modifier.height(Space.md))
+        Text("Pick a message to read", style = MaterialTheme.typography.titleMedium)
+        Text("Your mail is sorted into sections on this device after it's decrypted, so the server never learns what's in Work or Transactional.",
+             style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(top = Space.sm).width(360.dp),
+             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+// ─── Sorting rules ───────────────────────────────────────────────────────────
+
+@Composable
+private fun RulesScreen(box: MailboxState, onMenu: (() -> Unit)?) {
+    val p = Palette
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = 48.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 56.dp)) {
+                if (onMenu != null) IconButton(onMenu, Modifier.offset(x = (-12).dp)) { Icon(Lucide.Menu, "Sections and folders", tint = p.text) }
+                Text("Sorting rules", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            }
+            Text("Checked top to bottom, after any message you moved by hand. Anything no rule matches is sorted by the built-in checks.",
+                 style = MaterialTheme.typography.bodyMedium, color = p.muted, modifier = Modifier.padding(bottom = Space.lg))
+        }
+        items(box.rules, key = { it.id }) { r ->
+            val s = box.section(r.sectionId)
+            Row(Modifier.fillMaxWidth().padding(bottom = Space.sm).clip(RoundedCornerShape(Radius.small)).background(p.surface)
+                    .border(1.dp, p.outline, RoundedCornerShape(Radius.small)).padding(Space.lg).semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(Sorter.ruleText(r), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(if (r.source == "you") "Made by you" else "Built in", style = MaterialTheme.typography.bodySmall, color = p.muted)
+                }
+                Spacer(Modifier.width(Space.md))
+                if (s != null) {
+                    Row(Modifier.clip(Pill).background(p.raised).padding(horizontal = Space.md, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SectionDot(s.ink(), 7.dp); Spacer(Modifier.width(6.dp))
+                        Text(s.name, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ─── Parts ───────────────────────────────────────────────────────────────────
+
+@Composable
+fun SectionDot(color: Color, size: androidx.compose.ui.unit.Dp) = Box(Modifier.size(size).clip(CircleShape).background(color))
+
+@Composable
+fun Avatar(name: String, email: String, size: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.size(size).clip(CircleShape).background(avatarTone(email)), contentAlignment = Alignment.Center) {
+        Text(initials(name, email), color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+             fontSize = MaterialTheme.typography.labelMedium.fontSize * (size.value / 40f))
+    }
+}
+
+/** The one primary action: a violet pill, as on the web. */
+@Composable
+fun PrimaryButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, tall: Boolean = false) {
+    Row(
+        modifier.heightIn(min = if (tall) 56.dp else 48.dp).clip(Pill).background(ActionGradient).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = if (tall) 22.dp else 18.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) { Icon(icon, null, Modifier.size(18.dp), tint = Color.White); Spacer(Modifier.width(Space.sm)) }
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun SecondaryButton(label: String, icon: ImageVector, onClick: () -> Unit) {
+    val p = Palette
+    Row(Modifier.heightIn(min = 48.dp).clip(Pill).background(p.raised).border(1.dp, p.outline, Pill).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(16.dp), tint = p.text)
+        Spacer(Modifier.width(Space.sm))
+        Text(label, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun ToolButton(icon: ImageVector?, label: String, dot: Color? = null, tint: Color? = null, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.semantics { contentDescription = label }) {
+        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = tint ?: Palette.muted)
+        else Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { SectionDot(dot ?: Palette.muted, 10.dp) }
+    }
+}
+
+@Composable
+private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
+    val p = Palette
+    Box(Modifier.heightIn(min = 36.dp).clip(Pill).background(if (on) p.text else Color.Transparent)
+            .then(if (on) Modifier else Modifier.border(1.dp, p.outline, Pill))
+            .clickable(role = Role.RadioButton, onClick = onClick).semantics { selected = on }.padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = if (on) p.background else p.body)
+    }
+}
+
+@Composable
+private fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    val p = Palette
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Pill).background(p.surface).border(1.dp, p.outline, Pill).padding(horizontal = Space.lg),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Lucide.Search, null, Modifier.size(18.dp), tint = p.muted)
+        Spacer(Modifier.width(Space.md))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = p.faint)
+            BasicTextField(value, onChange, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text),
+                           cursorBrush = SolidColor(p.accentText), modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder })
+        }
+        if (value.isNotEmpty()) IconButton({ onChange("") }) { Icon(Lucide.X, "Clear search", Modifier.size(16.dp), tint = p.muted) }
+    }
+}
+
+// ─── Dates (the web's when(), web/src/ui/bits.tsx) ───────────────────────────
+
+private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
+private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.UK)
+private val DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+private val LONG = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.UK)
+
+fun whenShort(epoch: Long, zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone)): String {
+    val t = Instant.ofEpochMilli(epoch).atZone(zone)
+    val days = java.time.temporal.ChronoUnit.DAYS.between(t.toLocalDate(), today)
+    return when {
+        days <= 0L -> TIME.format(t)
+        days == 1L -> "Yesterday"
+        days < 7L -> WEEKDAY.format(t)
+        else -> DAY_MONTH.format(t)
+    }
+}
+
+fun whenLong(epoch: Long, zone: ZoneId = ZoneId.systemDefault()): String = LONG.format(Instant.ofEpochMilli(epoch).atZone(zone))
