@@ -16,6 +16,19 @@ enum class Folder(val id: String, val label: String) {
 }
 
 /** [index] finds the decrypted bytes of a live message's file (held in memory only, see MailSession.files). */
+/** Something being written: a new message, a reply, a forward or a saved draft opened again. [id] is set once it's a draft. */
+data class Draft(
+    val id: String? = null,
+    val from: String = "",
+    val to: List<Person> = emptyList(),
+    val cc: List<Person> = emptyList(),
+    val subject: String = "",
+    val text: String = "",
+    val inReplyTo: String? = null,
+    val references: List<String> = emptyList(),
+    val files: List<com.vaultspec.mail.crypto.VSM.OutFile> = emptyList(),
+)
+
 @Serializable data class Attachment(val name: String, val size: String, val type: String = "", val index: Int = -1)
 
 /** A decrypted message as the app shows it. The same shape as the web app's Message (web/src/sorter.ts). */
@@ -53,6 +66,7 @@ data class Message(
     val bodyLoaded: Boolean = false,
     /** The message's HTML, sanitised, in memory only while it's open (shown in the locked-down viewer). */
     @kotlinx.serialization.Transient val html: String? = null,
+    val cc: List<Person> = emptyList(),
 ) {
     val sortable get() = Sortable(from, subject, listUnsubscribe, sectionOverride)
     val preview get() = body.joinToString(" ").replace(Regex("\\s+"), " ").trim()

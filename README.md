@@ -11,7 +11,9 @@ Where it is in [the Android plan](https://github.com/VaultSpec/vaultspec-mail/bl
 
 - **Phase 3:** sorting and actions. The Sorting screen (rules and sections, as on the web): add, edit, turn off, reorder and delete rules; make your own sections with an icon and colour, rename, hide, reorder and delete them. "Always for this sender" makes a rule. The reader offers each folder's own actions (Not spam, Move to inbox, Restore, Delete forever). Everything is saved in the account's encrypted settings, so a rule made on the phone sorts mail the same way on the web.
 
-Writing and sending come in the next phase.
+- **Phase 4:** writing. New message, reply, reply all, forward (with its files) and drafts, with attachments up to 10 MB. Mail to VaultSpec addresses is encrypted on the phone to each recipient's published key, checked against its signature first; mail to other addresses goes out through the Mail server over TLS, and the composer says which before you send. Your Sent copy and drafts are encrypted to your own key. The message bytes match the web's (`MimeBuildTest`).
+
+Notifications come in the next phase.
 
 ## What's here
 
@@ -25,7 +27,7 @@ Writing and sending come in the next phase.
 | `net/MailApi.kt` | The Mail API client: the account's session, renewed once when it expires |
 | `crypto/VSM.kt` | The Mail format: message keys wrapped to each address key, sealed summaries, bodies, state and settings |
 | `sort/Sorter.kt` | On-device sorting into sections, rules and the "why it's here" reason |
-| `ui/` | Theme (the VaultSpec app tokens with Mail's violet), Lucide icons, the Mail logo, sign-in and unlock (`Auth.kt`, `Account.kt`), the inbox and reader, the HTML viewer (`HtmlBody.kt`), Sorting (`Sorting.kt`) |
+| `ui/` | Theme (the VaultSpec app tokens with Mail's violet), Lucide icons, the Mail logo, sign-in and unlock (`Auth.kt`, `Account.kt`), the inbox and reader, the HTML viewer (`HtmlBody.kt`), Sorting (`Sorting.kt`), the composer (`Compose.kt`) |
 | `spec/` | Test vectors made by the web app (`web/scripts/vectors.ts` in vaultspec-mail) and the official X-Wing vectors |
 
 ## Build

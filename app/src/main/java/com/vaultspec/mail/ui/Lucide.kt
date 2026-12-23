@@ -34,6 +34,8 @@ object Lucide {
     val PenLine: ImageVector by lazy { icon("pen-line", "M13 21h8 M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z") }
     val Pencil: ImageVector by lazy { icon("pencil", "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z M0 0m15 5 4 4") }
     val Plus: ImageVector by lazy { icon("plus", "M5 12h14 M12 5v14") }
+    val ReplyAll: ImageVector by lazy { icon("reply-all", "M7 17l-5-5 5-5 M22 18v-2a4 4 0 0 0-4-4H7 M12 17l-5-5 5-5") }
+    val Forward: ImageVector by lazy { icon("forward", "M15 17l5-5-5-5 M4 18v-2a4 4 0 0 1 4-4h12") }
     val Reply: ImageVector by lazy { icon("reply", "M20 18v-2a4 4 0 0 0-4-4H4 M0 0m9 17-5-5 5-5") }
     val Search: ImageVector by lazy { icon("search", "M0 0m21 21-4.34-4.34 M3,11a8,8 0 1,0 16,0a8,8 0 1,0 -16,0") }
     val Send: ImageVector by lazy { icon("send", "M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z M20.7 3.3 9.34 14.66") }

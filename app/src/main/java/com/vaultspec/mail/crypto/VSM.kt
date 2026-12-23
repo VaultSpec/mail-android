@@ -121,4 +121,78 @@ object VSM {
 
     fun decryptSettings(key: ByteArray, envelope: VSP.Envelope, userId: String): JsonElement =
         VSP.json.parseToJsonElement(VSP.open(key, envelope, AAD.settings(userId)).decodeToString())
+
+    // ─── Sending (on the device) ─────────────────────────────────────────────
+    // A port of web/src/crypto/vsm.ts: the same bytes for the same message, so copies from either app read the same.
+
+    private fun base64(bytes: ByteArray): String = java.util.Base64.getEncoder().encodeToString(bytes)
+    private val ASCII = Regex("^[\\x20-\\x7e]*$")
+    /** RFC 2047 for a header value that isn't plain ASCII. */
+    private fun word(s: String) = if (ASCII.matches(s)) s else "=?UTF-8?B?${base64(s.toByteArray())}?="
+    private fun mailbox(p: Person) = if (p.name.isNotEmpty() && p.name != p.address) "${word(p.name.replace(Regex("[\"\\\\]"), ""))} <${p.address}>" else p.address
+    private fun wrap76(s: String) = s.chunked(76).joinToString("") { it + "\r\n" }
+    private val DATE = java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss '+0000'", java.util.Locale.US).withZone(java.time.ZoneOffset.UTC)
+
+    class OutFile(val name: String, val type: String, val data: ByteArray)
+
+    class Outgoing(
+        val from: Person, val to: List<Person>, val cc: List<Person>, val subject: String, val text: String,
+        val date: java.time.Instant, val messageId: String, val inReplyTo: String? = null, val references: List<String> = emptyList(),
+        val attachments: List<OutFile> = emptyList(),
+        /** Fixed only in tests; a fresh one otherwise. */
+        val boundary: String = "vsm-${java.util.UUID.randomUUID()}",
+    )
+
+    /** The message as sent: what outside recipients receive, and what every encrypted copy contains. No Bcc header. */
+    fun buildMime(m: Outgoing): ByteArray {
+        val headers = buildList {
+            add("From: ${mailbox(m.from)}")
+            add("To: ${m.to.joinToString(", ") { mailbox(it) }}")
+            if (m.cc.isNotEmpty()) add("Cc: ${m.cc.joinToString(", ") { mailbox(it) }}")
+            add("Subject: ${word(m.subject)}")
+            add("Date: ${DATE.format(m.date)}")
+            add("Message-ID: ${m.messageId}")
+            m.inReplyTo?.let { add("In-Reply-To: $it") }
+            if (m.references.isNotEmpty()) add("References: ${m.references.joinToString(" ")}")
+            add("MIME-Version: 1.0")
+        }
+        val text = wrap76(base64(m.text.replace(Regex("\r?\n"), "\r\n").toByteArray()))
+        val textPart = "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64"
+        if (m.attachments.isEmpty()) return ((headers + textPart).joinToString("\r\n") + "\r\n\r\n" + text).toByteArray()
+
+        val parts = mutableListOf("$textPart\r\n\r\n$text")
+        for (a in m.attachments) {
+            val name = word(a.name.replace(Regex("[\"\\\\\r\n]"), "_"))
+            val type = if (Regex("^[\\w.+-]+/[\\w.+-]+$").matches(a.type)) a.type else "application/octet-stream"
+            parts += "Content-Type: $type; name=\"$name\"\r\nContent-Disposition: attachment; filename=\"$name\"\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(base64(a.data))}"
+        }
+        val body = parts.joinToString("\r\n") { "--${m.boundary}\r\n$it" } + "\r\n--${m.boundary}--\r\n"
+        return ((headers + "Content-Type: multipart/mixed; boundary=\"${m.boundary}\"").joinToString("\r\n") + "\r\n\r\n" + body).toByteArray()
+    }
+
+    fun newMessageId(from: String) = "<${java.util.UUID.randomUUID()}@${from.substringAfterLast('@')}>"
+
+    fun outgoingSummary(m: Outgoing, raw: ByteArray, deliveredTo: List<String>) = Summary(
+        from = m.from, to = m.to, cc = m.cc, replyTo = emptyList(), subject = m.subject, date = m.date.toString(),
+        preview = m.text.replace(Regex("\\s+"), " ").trim().take(200), size = raw.size.toLong(), attachments = m.attachments.size,
+        messageId = m.messageId, inReplyTo = m.inReplyTo, references = m.references, spam = Spam(null, null),
+        listUnsubscribe = null, deliveredTo = deliveredTo,
+    )
+
+    @Serializable
+    data class SealedCopy(val id: String, val kind: String, val wrappedKeys: List<WrappedMessageKey>, val summary: VSP.Envelope,
+                          val body: String, val state: VSP.Envelope?)
+
+    /** One encrypted copy of a message for one mailbox: wrapped to its address keys (id to X-Wing public key), with its own message key. */
+    fun sealCopy(raw: ByteArray, summary: Summary, keys: List<Pair<String, ByteArray>>, kind: String, state: JsonElement? = null,
+                 id: String = java.util.UUID.randomUUID().toString()): SealedCopy {
+        val messageKey = VSP.randomBytes(32)
+        try {
+            return SealedCopy(
+                id, kind, keys.map { (keyId, xwing) -> wrapMessageKey(xwing, messageKey, id, keyId) },
+                encryptSummary(messageKey, summary, id), VSP.b64(encryptBody(messageKey, raw, id)),
+                state?.let { encryptState(messageKey, it, id) },
+            )
+        } finally { messageKey.fill(0) }
+    }
 }

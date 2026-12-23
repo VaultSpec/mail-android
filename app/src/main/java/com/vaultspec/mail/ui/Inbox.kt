@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -138,6 +140,8 @@ private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), FIL
  */
 class MailboxState(inbox: SampleMail.Inbox, val live: Boolean = false, val addresses: List<String> = emptyList()) {
     val me = inbox.me
+    /** Your own addresses: replies come from the one a message was sent to, and reply all leaves them out. */
+    val mine: List<String> get() = addresses.ifEmpty { listOf(me.email) }
     val contacts = inbox.contacts
     val messages = mutableStateListOf<Message>().apply { addAll(inbox.messages.sortedByDescending { it.date }) }
     val sections = mutableStateListOf<Section>().apply { addAll(Sorter.DEFAULT_SECTIONS) }
@@ -324,6 +328,52 @@ class MailViewModel(private val app: android.app.Application) : androidx.lifecyc
 
     fun file(id: String, index: Int) = live?.file(id, index)
 
+    /** What's being written, with the composer's title; null when the composer is closed. */
+    var draft by mutableStateOf<Pair<com.vaultspec.mail.data.Draft, String>?>(null)
+
+    /** The decrypted files of an open message (for forwarding, or editing a draft). */
+    fun outFiles(id: String) = live?.outFiles(id).orEmpty()
+
+    /** Sends; returns what to say when it worked, or null after setting [problem] (the composer stays open). */
+    suspend fun send(d: com.vaultspec.mail.data.Draft): String? {
+        val box = made ?: return null
+        val session = live
+        if (session == null) {
+            // The sample inbox: kept on this screen only
+            box.messages.add(0, Message(id = d.id ?: java.util.UUID.randomUUID().toString(), from = box.me.copy(email = d.from.ifEmpty { box.me.email }),
+                to = d.to, cc = d.cc, subject = d.subject.ifBlank { "(No subject)" }, body = d.text.split(Regex("\n{2,}")).map { it.trim() }.filter { it.isNotEmpty() },
+                date = System.currentTimeMillis(), folder = "sent", e2e = (d.to + d.cc).all { isVaultSpecAddress(it.email) }))
+            d.id?.let { id -> box.messages.removeAll { it.id == id && it.folder == "drafts" } }
+            return "Sent (sample: nothing left this phone)"
+        }
+        return try {
+            val e2e = session.send(d)
+            sync()
+            if (e2e) "Sent, end-to-end encrypted" else "Sent"
+        } catch (e: com.vaultspec.mail.net.MailOfflineException) { status = SyncStatus.OFFLINE; problem = "You're offline. Your message is still here."; null }
+        catch (e: MailSession.SendException) { problem = e.message; null }
+        catch (e: com.vaultspec.mail.net.MailException) { problem = e.message ?: "Couldn't send. Your message is still here."; null }
+        catch (e: Exception) { android.util.Log.w("VaultSpecMail", "Could not send", e); problem = "Couldn't send. Your message is still here."; null }
+    }
+
+    /** Keeps what was written as a draft, encrypted to your own key. Returns what to say. */
+    fun saveDraft(d: com.vaultspec.mail.data.Draft, said: (String) -> Unit) {
+        val box = made ?: return
+        val session = live
+        if (session == null) {
+            val id = d.id ?: java.util.UUID.randomUUID().toString()
+            box.messages.removeAll { it.id == id }
+            box.messages.add(0, Message(id = id, from = box.me, to = d.to, cc = d.cc, subject = d.subject.ifBlank { "(No subject)" },
+                body = d.text.split(Regex("\n{2,}")).map { it.trim() }.filter { it.isNotEmpty() }, date = System.currentTimeMillis(), folder = "drafts"))
+            said("Draft saved"); return
+        }
+        viewModelScope.launch {
+            try { session.saveDraft(d); sync(); said("Draft saved, encrypted") }
+            catch (e: com.vaultspec.mail.net.MailOfflineException) { status = SyncStatus.OFFLINE; draft = d to "Draft"; problem = "You're offline, so the draft wasn't saved. It's still open." }
+            catch (e: Exception) { android.util.Log.w("VaultSpecMail", "Could not save the draft", e); draft = d to "Draft"; problem = "Couldn't save the draft: ${e.message}" }
+        }
+    }
+
     /** Which tab the Sorting screen opens on: 0 rules, 1 sections. */
     var sortingTab by mutableStateOf(0)
 
@@ -415,7 +465,10 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                 snackbar.showSnackbar(if (always) "Mail from ${m.from.email} will go to $name" else "Moved to $name")
             }
         },
-        reply = { later("Replying") },
+        reply = { vm.draft = Drafts.reply(it, box.mine, all = false) to if (it.folder == "sent") "New message" else "Reply" },
+        replyAll = { vm.draft = Drafts.reply(it, box.mine, all = true) to "Reply all" },
+        forward = { vm.draft = Drafts.forward(it, vm.outFiles(it.id), box.mine) to "Forward" },
+        editDraft = { vm.draft = Drafts.edit(it, vm.outFiles(it.id)) to "Draft" },
         saveFile = { m, a -> saving = m.id to a.index; saveTo.launch(a.name) },
         toFolder = { m, f -> toFolder(m, f, when (f) {
             Folder.INBOX -> if (m.folder == "spam") "Moved to your inbox. Not spam." else "Moved to your inbox"
@@ -452,7 +505,7 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(288.dp).fillMaxHeight().background(Palette.side).windowInsetsPadding(WindowInsets.systemBars)) {
-                    Drawer(box, place, ::go, onCompose = { later("Writing mail") }, onLeave = onLeave,
+                    Drawer(box, place, ::go, onCompose = { vm.draft = com.vaultspec.mail.data.Draft() to "New message" }, onLeave = onLeave,
                            onEditSections = { vm.sortingTab = 1; go(Place.Rules) }, onRules = { vm.sortingTab = 0 })
                 }
                 VerticalRule()
@@ -479,7 +532,7 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                 drawerContent = {
                     ModalDrawerSheet(drawerContainerColor = Palette.side, drawerShape = RoundedCornerShape(topEnd = Radius.large, bottomEnd = Radius.large),
                                      modifier = Modifier.width(304.dp)) {
-                        Drawer(box, place, { scope.launch { drawer.close() }; go(it) }, onCompose = { scope.launch { drawer.close() }; later("Writing mail") }, onLeave = onLeave,
+                        Drawer(box, place, { scope.launch { drawer.close() }; go(it) }, onCompose = { scope.launch { drawer.close() }; vm.draft = com.vaultspec.mail.data.Draft() to "New message" }, onLeave = onLeave,
                                onEditSections = { scope.launch { drawer.close() }; vm.sortingTab = 1; go(Place.Rules) }, onRules = { vm.sortingTab = 0 })
                     }
                 },
@@ -494,13 +547,20 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                         when {
                             m != null -> Reader(box, m, actions, onBack = { openId = null }, notDownloaded = m.id in vm.notDownloaded)
                             place == Place.Rules -> SortingScreen(box, vm.sortingTab, { vm.sortingTab = it }, onMenu = menu)
-                            else -> MessageList(box, place, null, onMenu = menu, onOpen = ::open, onCompose = { later("Writing mail") }, sync = sync)
+                            else -> MessageList(box, place, null, onMenu = menu, onOpen = ::open, onCompose = { vm.draft = com.vaultspec.mail.data.Draft() to "New message" }, sync = sync)
                         }
                     }
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 16.dp else 88.dp))
+        vm.draft?.let { (d, title) ->
+            fun say(text: String) = scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) }
+            ComposeScreen(d, title, box.mine,
+                onSend = { out -> val said = vm.send(out); if (said != null) { vm.draft = null; if (openId == out.id) openId = null; say(said) }; said != null },
+                onClose = { out -> vm.draft = null; if (out != null) vm.saveDraft(out) { say(it) } },
+                onDiscard = { vm.draft = null; say(if (d.id != null) "Changes discarded. The saved draft is still in Drafts." else "Discarded") })
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (wide || vm.draft != null) 16.dp else 88.dp))
     }
 }
 
@@ -724,6 +784,9 @@ private fun EmptyList(nothingHere: Boolean, title: String, emptyMailbox: Boolean
 @Composable
 private fun MessageRow(m: Message, selected: Boolean, onClick: () -> Unit) {
     val p = Palette
+    // Your own mail is listed by who it's to, as on the web
+    val outgoing = m.folder == "sent" || m.folder == "drafts"
+    val person = if (outgoing) m.to.firstOrNull() ?: m.from else m.from
     Column {
         Row(
             Modifier.fillMaxWidth().background(if (selected) p.surface else Color.Transparent).clickable(onClick = onClick)
@@ -731,14 +794,21 @@ private fun MessageRow(m: Message, selected: Boolean, onClick: () -> Unit) {
                 .padding(start = Space.lg, end = Space.lg, top = 14.dp, bottom = 14.dp),
         ) {
             Box {
-                Avatar(m.from.name, m.from.email, 40.dp)
+                Avatar(person.name, person.email, 40.dp)
                 if (m.unread) Box(Modifier.offset(x = (-12).dp).padding(top = 17.dp).size(6.dp).clip(CircleShape).background(p.accentText))
             }
             Spacer(Modifier.width(Space.md))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(m.from.name.ifEmpty { m.from.email }, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
+                        Text(buildAnnotatedString {
+                                 val name = person.name.ifEmpty { person.email }
+                                 when (m.folder) {
+                                     "sent" -> append("To $name")
+                                     "drafts" -> { withStyle(SpanStyle(color = p.accentText)) { append("Draft") }; append(" · $name") }
+                                     else -> append(name)
+                                 }
+                             }, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
                              fontWeight = if (m.unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (m.starred) { Spacer(Modifier.width(Space.xs)); Icon(Lucide.StarFilled, "Starred", Modifier.size(13.dp), tint = Favorite) }
                     }
@@ -773,9 +843,12 @@ class ReaderActions(
     val toFolder: (Message, Folder) -> Unit = { _, _ -> },
     val deleteForever: (Message) -> Unit = {},
     val later: (String) -> Unit = {},
+    val replyAll: (Message) -> Unit = {},
+    val forward: (Message) -> Unit = {},
+    val editDraft: (Message) -> Unit = {},
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack: (() -> Unit)?, notDownloaded: Boolean = false) {
     val p = Palette
@@ -795,7 +868,7 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                     Spacer(Modifier.width(Space.sm))
                     ToolPill(Lucide.Trash2, "Delete forever", danger = true) { actions.deleteForever(m) }
                 }
-                "drafts" -> ToolPill(Lucide.PenLine, "Edit draft") { actions.later("Editing drafts") }
+                "drafts" -> ToolPill(Lucide.PenLine, "Edit draft") { if (!m.remote || m.bodyLoaded) actions.editDraft(m) }
             }
             Spacer(Modifier.weight(1f))
             if (m.folder == "inbox") {
@@ -827,7 +900,8 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(m.from.name.ifEmpty { m.from.email }) }
                         if (m.from.name.isNotEmpty()) withStyle(SpanStyle(color = p.muted)) { append("  ${m.from.email}") }
                     }, style = MaterialTheme.typography.bodyMedium)
-                    Text("To ${m.to.joinToString { it.name.ifEmpty { it.email } }} · ${whenLong(m.date)}", style = MaterialTheme.typography.bodySmall,
+                    Text("To ${m.to.joinToString { it.name.ifEmpty { it.email } }}" +
+                         (if (m.cc.isNotEmpty()) " · Cc ${m.cc.joinToString { it.name.ifEmpty { it.email } }}" else "") + " · ${whenLong(m.date)}", style = MaterialTheme.typography.bodySmall,
                          color = p.muted, modifier = Modifier.padding(top = 2.dp))
                     val outgoing = m.folder == "sent" || m.folder == "drafts"
                     val e2e = if (outgoing) m.to.isNotEmpty() && m.to.all { isVaultSpec(it.email) } else m.e2e
@@ -881,8 +955,12 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                 }
             }
             if (m.folder == "inbox" && section != null) WhyHere(section, placed) { moving = true }
-            if (m.folder == "inbox" || m.folder == "archive" || m.folder == "sent") Row(Modifier.padding(top = Space.xl)) {
+            if (m.folder == "inbox" || m.folder == "archive" || m.folder == "sent") FlowRow(Modifier.padding(top = Space.xl),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 SecondaryButton(if (m.folder == "sent") "Write again" else "Reply", Lucide.Reply, { actions.reply(m) })
+                val others = (m.to + m.cc).count { p -> box.mine.none { it.equals(p.email, true) } }
+                if (m.folder != "sent" && others > 0) SecondaryButton("Reply all", Lucide.ReplyAll, { actions.replyAll(m) })
+                if (!m.remote || m.bodyLoaded) SecondaryButton("Forward", Lucide.Forward, { actions.forward(m) })
             }
         }
     }
@@ -897,6 +975,7 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
 
 private val VAULTSPEC = Regex("@(vaultspecmail\\.com|vaultspec\\.me)$", RegexOption.IGNORE_CASE)
 private fun isVaultSpec(email: String) = VAULTSPEC.containsMatchIn(email)
+internal fun isVaultSpecAddress(email: String) = VAULTSPEC.containsMatchIn(email.trim())
 
 /** Delivery failures and sender checks, the same notes the web shows. */
 @Composable

@@ -141,7 +141,7 @@ class MailSession private constructor(
     private fun messageKey(id: String, row: JsonObject): ByteArray {
         messageKeys[id]?.let { return it }
         val wraps = Json.decodeFromJsonElement<List<VSM.WrappedMessageKey>>(row["wrappedKeys"] ?: kotlinx.serialization.json.JsonArray(emptyList()))
-        val wrap = wraps.firstOrNull { keys.containsKey(it.keyId) } ?: throw IllegalStateException("No key on this account opens this message")
+        val wrap = wraps.firstOrNull { keys.containsKey(it.keyId) } ?: throw IllegalStateException("No key on this account opens this message (wrapped to ${wraps.map { it.keyId }}, have ${keys.keys})")
         return VSM.unwrapMessageKey(keys.getValue(wrap.keyId).keys.xwing, wrap, id).also { messageKeys[id] = it }
     }
 
@@ -160,7 +160,7 @@ class MailSession private constructor(
         val folder = st?.get("folder")?.jsonPrimitive?.contentOrNull
             ?: when { kind == "sent" -> "sent"; kind == "draft" -> "drafts"; spam -> "spam"; else -> "inbox" }
         val m = Message(
-            id = id, from = from, to = s.to.map(::person), subject = s.subject.ifEmpty { "(No subject)" },
+            id = id, from = from, to = s.to.map(::person), cc = s.cc.map(::person), subject = s.subject.ifEmpty { "(No subject)" },
             body = if (s.preview.isNotEmpty()) listOf(s.preview) else emptyList(),
             attachments = List(s.attachments) { Attachment("Attachment", "") },
             date = epoch(s.date) ?: epoch(row["receivedAt"]?.jsonPrimitive?.contentOrNull) ?: System.currentTimeMillis(),
@@ -175,9 +175,18 @@ class MailSession private constructor(
         return m
     }
 
-    private fun openAll(rows: Collection<JsonObject>): List<Message> = rows.mapNotNull { row ->
-        runCatching { open(row) }.onFailure { android.util.Log.w("VaultSpecMail", "Skipped a message this phone can't open", it) }.getOrNull()
+    /** Stored rows that couldn't be opened yet: tried again on every pull, so one bad moment doesn't hide them. */
+    private val unopened = mutableSetOf<String>()
+
+    private fun tryOpen(row: JsonObject): Message? {
+        val id = row.getValue("id").jsonPrimitive.content
+        return runCatching { open(row) }
+            .onSuccess { unopened.remove(id) }
+            .onFailure { unopened += id; android.util.Log.w("VaultSpecMail", "Skipped a message this phone can't open", it) }
+            .getOrNull()
     }
+
+    private fun openAll(rows: Collection<JsonObject>): List<Message> = rows.mapNotNull(::tryOpen)
 
     /** What's stored on this phone, opened: the mailbox shows this straight away, before (or without) the network. */
     fun cached(): List<Message> = openAll(snap.rows.values)
@@ -194,14 +203,14 @@ class MailSession private constructor(
                 val row = item.jsonObject
                 val id = row.getValue("id").jsonPrimitive.content
                 if (row["deleted"]?.jsonPrimitive?.booleanOrNull == true) {
-                    rows.remove(id); store.dropBody(id); remoteState.remove(id); messageKeys.remove(id)?.fill(0); files.remove(id)
+                    rows.remove(id); unopened.remove(id); store.dropBody(id); remoteState.remove(id); messageKeys.remove(id)?.fill(0); files.remove(id)
                     deletes += id
                     continue
                 }
                 rows[id] = row
-                runCatching { open(row) }.onSuccess { upserts += it }
-                    .onFailure { android.util.Log.w("VaultSpecMail", "Skipped a message this phone can't open", it) }
+                tryOpen(row)?.let { upserts += it }
             }
+            for (id in unopened.toList()) if (upserts.none { it.id == id }) rows[id]?.let(::tryOpen)?.let { upserts += it }
             snap = snap.copy(cursor = page.getValue("cursor").jsonPrimitive.long, rows = rows)
             store.save(snap)
             if (page["more"]?.jsonPrimitive?.booleanOrNull != true) return Changes(upserts, deletes)
@@ -248,6 +257,85 @@ class MailSession private constructor(
         store.save(snap)
         store.dropBody(id); remoteState.remove(id); messageKeys.remove(id)?.fill(0); files.remove(id)
     }
+
+    // ─── Writing: drafts and sending, the same steps as the web's live/session.ts ─────
+
+    /** This phone holds no key for the address, the recipient doesn't exist, or a published key didn't check out. */
+    class SendException(message: String) : Exception(message)
+
+    private fun ownKey(address: String): Pair<String, ByteArray> {
+        val k = keys.values.firstOrNull { it.address.equals(address, ignoreCase = true) && it.active }
+            ?: throw SendException("This address has no key on this phone yet.")
+        return k.id to k.keys.publicKeys().xwing
+    }
+
+    private fun outgoing(d: Draft): Pair<VSM.Outgoing, ByteArray> {
+        val from = d.from.lowercase()
+        fun vp(p: com.vaultspec.mail.sort.Person) = VSM.Person(if (p.name == p.email) "" else p.name, p.email.trim())
+        val m = VSM.Outgoing(
+            from = VSM.Person(account.username ?: "", from), to = d.to.map(::vp), cc = d.cc.map(::vp),
+            subject = d.subject, text = d.text, date = Instant.now(), messageId = VSM.newMessageId(from),
+            inReplyTo = d.inReplyTo, references = d.references, attachments = d.files,
+        )
+        return m to VSM.buildMime(m)
+    }
+
+    /** A draft already kept on the server: saving replaces it, sending deletes it. */
+    fun isRemoteDraft(id: String?) = id != null && snap.rows[id]?.get("kind")?.jsonPrimitive?.contentOrNull == "draft"
+
+    /** Saves a draft, encrypted to your own key. Returns its id, the same on every save. */
+    suspend fun saveDraft(d: Draft): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val id = d.id?.takeIf { UUID.matches(it) } ?: java.util.UUID.randomUUID().toString()
+        val (m, raw) = outgoing(d)
+        val state = buildJsonObject { put("read", true); put("starred", false); put("folder", "drafts"); put("section", JsonNull) }
+        val c = VSM.sealCopy(raw, VSM.outgoingSummary(m, raw, emptyList()), listOf(ownKey(m.from.address)), "draft", state, id)
+        api.json("PUT", "/v1/drafts/$id", buildJsonObject {
+            put("wrappedKeys", VSP.json.encodeToJsonElement(c.wrappedKeys)); put("summary", VSP.json.encodeToJsonElement(c.summary))
+            put("body", c.body); put("state", VSP.json.encodeToJsonElement(c.state!!))
+        })
+        id
+    }
+
+    /**
+     * Sends from one of this account's addresses. VaultSpec recipients get a copy encrypted here to their published key,
+     * checked against its signature first; outside recipients get the message through the Mail server. Either way a copy
+     * encrypted to your own key goes to Sent. Returns true when every recipient got it end-to-end.
+     */
+    suspend fun send(d: Draft): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val from = d.from.lowercase()
+        val own = ownKey(from)
+        val all = (d.to + d.cc).map { it.email.trim().lowercase() }
+        if (all.isEmpty()) throw SendException("Add someone to send to.")
+        val (m, raw) = outgoing(d)
+        val internal = all.filter { VAULTSPEC.containsMatchIn(it) }.distinct()
+        val outside = all.filterNot { VAULTSPEC.containsMatchIn(it) }.distinct()
+
+        val copies = mutableListOf<VSM.SealedCopy>()
+        for (address in internal) {
+            val dir = try { api.json("GET", "/v1/directory?address=${URLEncoder.encode(address, "UTF-8")}").jsonObject }
+                      catch (e: com.vaultspec.mail.net.MailException) { if (e.status == 404) throw SendException("$address doesn't exist.") else throw e }
+            val pub = VSP.json.decodeFromJsonElement(VSP.PublicKeys.Serialized.serializer(), dir.getValue("publicKeys")).keys()
+            val sig = VSP.json.decodeFromJsonElement(VSP.Signature.serializer(), dir.getValue("signature"))
+            if (!VSP.verify(pub, VSM.addressKeyMessage(address, pub), sig)) throw SendException("The key published for $address isn't valid. Nothing was sent.")
+            copies += VSM.sealCopy(raw, VSM.outgoingSummary(m, raw, listOf(address)), listOf(dir.getValue("id").jsonPrimitive.content to pub.xwing), "inbox")
+        }
+        val sentState = buildJsonObject { put("read", true); put("starred", false); put("folder", "sent"); put("section", JsonNull) }
+        copies += VSM.sealCopy(raw, VSM.outgoingSummary(m, raw, emptyList()), listOf(own), "sent", sentState)
+
+        api.json("POST", "/v1/send", buildJsonObject {
+            put("draftId", if (isRemoteDraft(d.id)) kotlinx.serialization.json.JsonPrimitive(d.id) else JsonNull)
+            put("from", from)
+            put("outside", if (outside.isEmpty()) JsonNull else buildJsonObject {
+                put("recipients", kotlinx.serialization.json.JsonArray(outside.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("raw", java.util.Base64.getEncoder().encodeToString(raw))
+            })
+            put("copies", VSP.json.encodeToJsonElement(copies))
+        })
+        outside.isEmpty()
+    }
+
+    /** The decrypted files of an open draft or message, for editing a draft again or forwarding. */
+    fun outFiles(id: String): List<VSM.OutFile> = files[id].orEmpty().map { VSM.OutFile(it.name, it.type, it.data) }
 
     // ─── Sorting settings, shared with the web ──────────────────────────────
 
@@ -297,6 +385,8 @@ class MailSession private constructor(
     private fun settingsJson(sections: JsonElement, rules: JsonElement) = "$sections|$rules"
 
     companion object {
+        private val UUID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
+        private val VAULTSPEC = Regex("@(vaultspecmail\\.com|vaultspec\\.me)$", RegexOption.IGNORE_CASE)
         private val SPAM_ACTIONS = setOf("reject", "add header", "rewrite subject")
         private fun person(p: VSM.Person) = com.vaultspec.mail.sort.Person(p.name.ifEmpty { p.address }, p.address)
         private fun epoch(iso: String?): Long? = iso?.let {
