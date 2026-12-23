@@ -2,7 +2,7 @@
 
 Encrypted email with an inbox that sorts itself on your phone. The Android client of [VaultSpec Mail](https://mail.vaultspec.me), written in Kotlin with Jetpack Compose.
 
-Where it is in [the Android plan](https://github.com/VaultSpec/vaultspec-mail/blob/main/PLAN-android.md):
+What it does so far:
 
 - **Phase 0:** the encryption format and the sorter, ported and checked against the web app's own output; the sample inbox (the same made-up people and messages as the web app's "look around" mode).
 - **Phase 1:** sign up and sign in with a VaultSpec account through the shared account library (the same Rust core and Kotlin client as Pass), the recovery key shown once, the address keys opened or made on the phone, and fingerprint or face unlock. An account made on the web opens here and the other way round.
