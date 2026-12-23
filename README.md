@@ -9,7 +9,9 @@ Where it is in [the Android plan](https://github.com/VaultSpec/vaultspec-mail/bl
 
 - **Phase 2:** your mail on the phone. New mail and changes from other devices sync every 15 seconds while Mail is open, and on pull to refresh. The phone keeps an encrypted copy, so Mail opens offline (with fingerprint or face unlock). Each message is decrypted only while it's open: text, HTML in a locked-down viewer (no JavaScript, no network until you load a sender's images, links open in your browser), and files you can save. Read, starred and folder changes sync both ways, and sorting uses the account's shared sections and rules, so the phone and the web put mail in the same place.
 
-Moving mail between sections with rules, custom sections and sending come in the next phases.
+- **Phase 3:** sorting and actions. The Sorting screen (rules and sections, as on the web): add, edit, turn off, reorder and delete rules; make your own sections with an icon and colour, rename, hide, reorder and delete them. "Always for this sender" makes a rule. The reader offers each folder's own actions (Not spam, Move to inbox, Restore, Delete forever). Everything is saved in the account's encrypted settings, so a rule made on the phone sorts mail the same way on the web.
+
+Writing and sending come in the next phase.
 
 ## What's here
 
@@ -23,7 +25,7 @@ Moving mail between sections with rules, custom sections and sending come in the
 | `net/MailApi.kt` | The Mail API client: the account's session, renewed once when it expires |
 | `crypto/VSM.kt` | The Mail format: message keys wrapped to each address key, sealed summaries, bodies, state and settings |
 | `sort/Sorter.kt` | On-device sorting into sections, rules and the "why it's here" reason |
-| `ui/` | Theme (the VaultSpec app tokens with Mail's violet), Lucide icons, the Mail logo, sign-in and unlock (`Auth.kt`, `Account.kt`), the inbox and reader, the HTML viewer (`HtmlBody.kt`) |
+| `ui/` | Theme (the VaultSpec app tokens with Mail's violet), Lucide icons, the Mail logo, sign-in and unlock (`Auth.kt`, `Account.kt`), the inbox and reader, the HTML viewer (`HtmlBody.kt`), Sorting (`Sorting.kt`) |
 | `spec/` | Test vectors made by the web app (`web/scripts/vectors.ts` in vaultspec-mail) and the official X-Wing vectors |
 
 ## Build

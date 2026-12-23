@@ -62,6 +62,11 @@ object Lucide {
     val Download: ImageVector by lazy { icon("download", "M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5") }
     val Picture: ImageVector by lazy { icon("image", "M5,3h14a2,2 0 0 1 2,2v14a2,2 0 0 1 -2,2h-14a2,2 0 0 1 -2,-2v-14a2,2 0 0 1 2,-2Z M7,9a2,2 0 1,0 4,0a2,2 0 1,0 -4,0 M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21") }
 
+    val ArrowUp: ImageVector by lazy { icon("arrow-up", "M5 12l7-7 7 7 M12 19V5") }
+    val ArrowDown: ImageVector by lazy { icon("arrow-down", "M12 5v14 M19 12l-7 7-7-7") }
+    val ArrowRight: ImageVector by lazy { icon("arrow-right", "M5 12h14 M12 5l7 7-7 7") }
+    val RotateCcw: ImageVector by lazy { icon("rotate-ccw", "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5") }
+
     // Section icons (Sorter.SECTION_ICONS)
     val User: ImageVector by lazy { icon("user", "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2 M8,7a4,4 0 1,0 8,0a4,4 0 1,0 -8,0") }
     val Briefcase: ImageVector by lazy { icon("briefcase", "M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16 M4,6h16a2,2 0 0 1 2,2v10a2,2 0 0 1 -2,2h-16a2,2 0 0 1 -2,-2v-10a2,2 0 0 1 2,-2Z") }

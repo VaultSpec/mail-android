@@ -431,7 +431,7 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit, plac
 }
 
 @Composable
-private fun Input(value: String, onChange: (String) -> Unit, placeholder: String = "", secret: Boolean = false, newPassword: Boolean = false,
+internal fun Input(value: String, onChange: (String) -> Unit, placeholder: String = "", secret: Boolean = false, newPassword: Boolean = false,
                   type: KeyboardType = KeyboardType.Text, capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
                   autofocus: Boolean = false, ime: ImeAction = ImeAction.Next, onIme: (() -> Unit)? = null, monospace: Boolean = false,
                   label: String) {

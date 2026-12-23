@@ -36,7 +36,8 @@ class MailApi(
     private suspend fun send(method: String, path: String, body: JsonElement?) = withContextIO {
         val payload = body?.toString()?.toRequestBody(jsonType)
         val request = Request.Builder().url(base + path)
-            .method(method, payload ?: if (method == "GET") null else "".toRequestBody(jsonType))
+            // GET and DELETE carry no body (Fastify rejects an empty one labelled JSON); others send {} at least
+            .method(method, payload ?: if (method == "GET" || method == "DELETE") null else "{}".toRequestBody(jsonType))
             .header("Authorization", "Bearer ${session().accessToken}")
             .build()
         try { http.newCall(request).execute() } catch (e: IOException) { throw MailOfflineException() }

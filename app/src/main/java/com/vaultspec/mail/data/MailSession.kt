@@ -240,6 +240,15 @@ class MailSession private constructor(
         store.save(snap)
     }
 
+    /** Deletes a message for good: the server drops its encrypted body and leaves a tombstone so other devices drop it too. */
+    suspend fun remove(id: String) {
+        if (!snap.rows.containsKey(id)) return
+        api.json("DELETE", "/v1/messages/$id")
+        snap = snap.copy(rows = snap.rows - id)
+        store.save(snap)
+        store.dropBody(id); remoteState.remove(id); messageKeys.remove(id)?.fill(0); files.remove(id)
+    }
+
     // ─── Sorting settings, shared with the web ──────────────────────────────
 
     class Settings(val sections: List<Section>, val rules: List<Rule>)

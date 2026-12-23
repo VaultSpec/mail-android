@@ -185,17 +185,57 @@ class MailboxState(inbox: SampleMail.Inbox, val live: Boolean = false, val addre
         rules.clear(); rules.addAll(r)
     }
 
-    /** Move one message, or with [always] every message from its sender (a rule you can edit in Sorting rules). */
+    /** Move one message, or with [always] every message from its sender (a rule you can edit in Sorting). Out of Spam too, as on the web. */
     fun move(m: Message, sectionId: String, always: Boolean) {
-        if (always) {
-            val rule = Rule(UUID.randomUUID().toString(), "sender", m.from.email.lowercase(), sectionId, "you", true)
-            rules.clear(); rules.addAll(Sorter.addRule(rules.toList(), rule))
-            messages.filter { it.from.email.equals(m.from.email, ignoreCase = true) }.forEach { update(it.id) { x -> x.copy(sectionOverride = null) } }
-            onSettings?.invoke()
-        } else {
-            update(m.id) { it.copy(sectionOverride = sectionId) }
-        }
+        if (always) addRule(Rule(UUID.randomUUID().toString(), "sender", m.from.email.lowercase(), sectionId, "you", true))
+        else update(m.id) { it.copy(sectionOverride = sectionId, folder = if (it.folder == "spam") "inbox" else it.folder) }
     }
+
+    // Sections and rules: the same edits as the web's store, saved to the account's shared settings
+
+    private fun setRules(list: List<Rule>) { rules.clear(); rules.addAll(list); onSettings?.invoke() }
+    private fun setSections(list: List<Section>) { sections.clear(); sections.addAll(list); onSettings?.invoke() }
+    private fun <T> swap(list: List<T>, i: Int, by: Int): List<T> {
+        val j = i + by
+        if (i < 0 || j < 0 || j >= list.size) return list
+        return list.toMutableList().also { val t = it[i]; it[i] = it[j]; it[j] = t }
+    }
+
+    /** A new rule goes first. It now decides for that sender, so hand moves that would hide it are cleared. */
+    fun addRule(rule: Rule) {
+        val v = rule.value.lowercase()
+        if (rule.kind == "sender" || rule.kind == "domain") {
+            messages.filter { val e = it.from.email.lowercase(); if (rule.kind == "sender") e == v else e.endsWith("@$v") }
+                .forEach { update(it.id) { x -> x.copy(sectionOverride = null, folder = if (x.folder == "spam") "inbox" else x.folder) } }
+        }
+        setRules(Sorter.addRule(rules.toList(), rule))
+    }
+    fun updateRule(id: String, change: (Rule) -> Rule) = setRules(rules.map { if (it.id == id) change(it) else it })
+    fun deleteRule(id: String) = setRules(rules.filterNot { it.id == id })
+    /** Moves a rule within its own group (yours, or built in). */
+    fun reorderRule(id: String, by: Int) {
+        val r = rules.firstOrNull { it.id == id } ?: return
+        val group = rules.filter { it.source == r.source }
+        val other = group.getOrNull(group.indexOf(r) + by) ?: return
+        setRules(swap(rules.toList(), rules.indexOf(r), rules.indexOf(other) - rules.indexOf(r)))
+    }
+
+    fun addSection(section: Section) = setSections(sections + section)
+    fun updateSection(id: String, change: (Section) -> Section) = setSections(sections.map { if (it.id == id) change(it) else it })
+    fun reorderSection(id: String, by: Int) = setSections(swap(sections.toList(), sections.indexOfFirst { it.id == id }, by))
+    /** Only sections you made. Its mail goes back through the rules, and rules that pointed at it go. */
+    fun deleteSection(id: String) {
+        if (sections.firstOrNull { it.id == id }?.builtin != false) return
+        messages.filter { it.sectionOverride == id }.forEach { update(it.id) { x -> x.copy(sectionOverride = null) } }
+        val keep = rules.filterNot { it.sectionId == id }
+        rules.clear(); rules.addAll(keep)
+        setSections(sections.filterNot { it.id == id })
+    }
+
+    fun remove(id: String) { messages.removeAll { it.id == id } }
+
+    /** How many inbox messages each section holds now. */
+    fun counts(): Map<String, Int> = messages.filter { it.folder == "inbox" }.groupingBy { placement(it).sectionId }.eachCount()
 }
 
 /** How the signed-in mailbox is getting on with the server. */
@@ -283,6 +323,22 @@ class MailViewModel(private val app: android.app.Application) : androidx.lifecyc
     }
 
     fun file(id: String, index: Int) = live?.file(id, index)
+
+    /** Which tab the Sorting screen opens on: 0 rules, 1 sections. */
+    var sortingTab by mutableStateOf(0)
+
+    /** Deleting for good is sent explicitly (never inferred from a message missing here). Returns false if it failed. */
+    suspend fun deleteForever(id: String): Boolean {
+        val box = made ?: return false
+        val session = live
+        if (session != null) {
+            try { session.remove(id) }
+            catch (e: com.vaultspec.mail.net.MailOfflineException) { status = SyncStatus.OFFLINE; problem = "You're offline. Delete it again once you're connected."; return false }
+            catch (e: Exception) { android.util.Log.w("VaultSpecMail", "Could not delete", e); problem = "That message couldn't be deleted. Try again."; return false }
+        }
+        box.remove(id)
+        return true
+    }
 }
 
 /** The mailbox: [live] when signed in, null for the sample inbox. [onLeave] signs out, or leaves the sample. */
@@ -314,6 +370,7 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
         }
     }
     val sync = if (box.live) ListSync(vm.status, vm.refreshing) { vm.refresh() } else null
+    var confirmDelete by remember { mutableStateOf<Message?>(null) }
 
     // Signed in: the open message is fetched and decrypted; new mail is checked every 15 seconds while Mail is on screen
     LaunchedEffect(openId) { openId?.let(vm::openBody) }
@@ -360,7 +417,34 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
         },
         reply = { later("Replying") },
         saveFile = { m, a -> saving = m.id to a.index; saveTo.launch(a.name) },
+        toFolder = { m, f -> toFolder(m, f, when (f) {
+            Folder.INBOX -> if (m.folder == "spam") "Moved to your inbox. Not spam." else "Moved to your inbox"
+            Folder.SENT -> "Restored to Sent"
+            else -> "Moved to ${f.label}"
+        }) },
+        deleteForever = { m -> confirmDelete = m },
+        later = { later(it) },
     )
+    confirmDelete?.let { m ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete forever?") },
+            text = { Text("\"${m.subject}\" is removed from every device and from the server. This can't be undone.") },
+            confirmButton = {
+                TextButton({
+                    confirmDelete = null
+                    scope.launch {
+                        if (vm.deleteForever(m.id)) {
+                            if (openId == m.id) openId = null
+                            snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar("Deleted forever")
+                        }
+                    }
+                }) { Text("Delete forever", color = Palette.danger, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton({ confirmDelete = null }) { Text("Cancel", color = Palette.text) } },
+            containerColor = Palette.surface,
+        )
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Palette.background)) {
         val wide = maxWidth >= 840.dp
@@ -368,16 +452,22 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(288.dp).fillMaxHeight().background(Palette.side).windowInsetsPadding(WindowInsets.systemBars)) {
-                    Drawer(box, place, ::go, onCompose = { later("Writing mail") }, onLeave = onLeave)
+                    Drawer(box, place, ::go, onCompose = { later("Writing mail") }, onLeave = onLeave,
+                           onEditSections = { vm.sortingTab = 1; go(Place.Rules) }, onRules = { vm.sortingTab = 0 })
                 }
                 VerticalRule()
-                Box(Modifier.width(380.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
-                    if (place == Place.Rules) RulesScreen(box, onMenu = null)
-                    else MessageList(box, place, openId, onMenu = null, onOpen = ::open, onCompose = null, sync = sync)
-                }
-                VerticalRule()
-                Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
-                    if (open != null) Reader(box, open, actions, onBack = null, notDownloaded = open.id in vm.notDownloaded) else ReaderEmpty()
+                if (place == Place.Rules) {
+                    Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars), contentAlignment = Alignment.TopCenter) {
+                        SortingScreen(box, vm.sortingTab, { vm.sortingTab = it }, onMenu = null)
+                    }
+                } else {
+                    Box(Modifier.width(380.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
+                        MessageList(box, place, openId, onMenu = null, onOpen = ::open, onCompose = null, sync = sync)
+                    }
+                    VerticalRule()
+                    Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
+                        if (open != null) Reader(box, open, actions, onBack = null, notDownloaded = open.id in vm.notDownloaded) else ReaderEmpty()
+                    }
                 }
             }
         } else {
@@ -389,7 +479,8 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                 drawerContent = {
                     ModalDrawerSheet(drawerContainerColor = Palette.side, drawerShape = RoundedCornerShape(topEnd = Radius.large, bottomEnd = Radius.large),
                                      modifier = Modifier.width(304.dp)) {
-                        Drawer(box, place, { scope.launch { drawer.close() }; go(it) }, onCompose = { scope.launch { drawer.close() }; later("Writing mail") }, onLeave = onLeave)
+                        Drawer(box, place, { scope.launch { drawer.close() }; go(it) }, onCompose = { scope.launch { drawer.close() }; later("Writing mail") }, onLeave = onLeave,
+                               onEditSections = { scope.launch { drawer.close() }; vm.sortingTab = 1; go(Place.Rules) }, onRules = { vm.sortingTab = 0 })
                     }
                 },
             ) {
@@ -402,7 +493,7 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                     Box(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
                         when {
                             m != null -> Reader(box, m, actions, onBack = { openId = null }, notDownloaded = m.id in vm.notDownloaded)
-                            place == Place.Rules -> RulesScreen(box, onMenu = menu)
+                            place == Place.Rules -> SortingScreen(box, vm.sortingTab, { vm.sortingTab = it }, onMenu = menu)
                             else -> MessageList(box, place, null, onMenu = menu, onOpen = ::open, onCompose = { later("Writing mail") }, sync = sync)
                         }
                     }
@@ -419,7 +510,8 @@ private fun VerticalRule() = Box(Modifier.width(1.dp).fillMaxHeight().background
 // ─── Drawer ──────────────────────────────────────────────────────────────────
 
 @Composable
-private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompose: () -> Unit, onLeave: suspend () -> Unit) {
+private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompose: () -> Unit, onLeave: suspend () -> Unit,
+                   onEditSections: () -> Unit = {}, onRules: () -> Unit = {}) {
     var confirming by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = Space.md, vertical = Space.lg)) {
@@ -430,7 +522,13 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
         }
         PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.fillMaxWidth())
 
-        DrawerHeading("Sections")
+        Row(Modifier.padding(top = Space.md), verticalAlignment = Alignment.CenterVertically) {
+            Text("Sections", style = MaterialTheme.typography.labelMedium, color = Palette.muted,
+                 modifier = Modifier.weight(1f).padding(start = Space.sm).semantics { heading() })
+            TextButton(onEditSections, Modifier.semantics { contentDescription = "Edit sections" }) {
+                Text("Edit", style = MaterialTheme.typography.labelMedium, color = Palette.accentText)
+            }
+        }
         for (s in box.sections.filterNot { it.hidden }) {
             val p = Place.InSection(s.id)
             DrawerItem(s.name, place == p, box.unread(p), onClick = { go(p) }) { SectionMark(s, 18.dp) }
@@ -444,7 +542,7 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
             DrawerItem(folder.label, place == p, count, onClick = { go(p) }) { DrawerIcon(icon) }
         }
         Spacer(Modifier.height(Space.lg))
-        DrawerItem("Sorting rules", place == Place.Rules, 0, onClick = { go(Place.Rules) }) { DrawerIcon(Lucide.SlidersHorizontal) }
+        DrawerItem("Sorting rules", place == Place.Rules, 0, onClick = { onRules(); go(Place.Rules) }) { DrawerIcon(Lucide.SlidersHorizontal) }
 
         HorizontalDivider(Modifier.padding(vertical = Space.md), color = Palette.outline)
         Row(Modifier.padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
@@ -672,6 +770,9 @@ class ReaderActions(
     val archive: (Message) -> Unit, val spam: (Message) -> Unit, val delete: (Message) -> Unit, val star: (Message) -> Unit,
     val markUnread: (Message) -> Unit, val move: (Message, String, Boolean) -> Unit, val reply: (Message) -> Unit,
     val saveFile: (Message, Attachment) -> Unit = { _, _ -> },
+    val toFolder: (Message, Folder) -> Unit = { _, _ -> },
+    val deleteForever: (Message) -> Unit = {},
+    val later: (String) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -685,11 +786,24 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconButton(onBack) { Icon(Lucide.ArrowLeft, "Back to the list", tint = p.text) }
+            // The same choices per folder as the web's reader
+            when (m.folder) {
+                "spam" -> ToolPill(Lucide.Inbox, "Not spam") { actions.toFolder(m, Folder.INBOX) }
+                "archive" -> ToolPill(Lucide.Inbox, "Move to inbox") { actions.toFolder(m, Folder.INBOX) }
+                "trash" -> {
+                    ToolPill(Lucide.RotateCcw, "Restore") { actions.toFolder(m, if (m.kind == "sent") Folder.SENT else Folder.INBOX) }
+                    Spacer(Modifier.width(Space.sm))
+                    ToolPill(Lucide.Trash2, "Delete forever", danger = true) { actions.deleteForever(m) }
+                }
+                "drafts" -> ToolPill(Lucide.PenLine, "Edit draft") { actions.later("Editing drafts") }
+            }
             Spacer(Modifier.weight(1f))
-            ToolButton(Lucide.Archive, "Archive") { actions.archive(m) }
-            ToolButton(Lucide.OctagonAlert, "Spam") { actions.spam(m) }
-            ToolButton(Lucide.Trash2, "Delete") { actions.delete(m) }
-            ToolButton(Lucide.MailOpen, "Mark as unread") { actions.markUnread(m) }
+            if (m.folder == "inbox") {
+                ToolButton(Lucide.Archive, "Archive") { actions.archive(m) }
+                ToolButton(Lucide.OctagonAlert, "Spam") { actions.spam(m) }
+            }
+            if (m.folder != "trash") ToolButton(Lucide.Trash2, "Delete") { actions.delete(m) }
+            if (m.folder != "drafts" && m.folder != "trash") ToolButton(Lucide.MailOpen, "Mark as unread") { actions.markUnread(m) }
             ToolButton(if (m.starred) Lucide.StarFilled else Lucide.Star, if (m.starred) "Remove star" else "Star", tint = if (m.starred) Favorite else null) { actions.star(m) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.xl).padding(bottom = 120.dp).widthIn(max = 720.dp)) {
@@ -767,8 +881,8 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                 }
             }
             if (m.folder == "inbox" && section != null) WhyHere(section, placed) { moving = true }
-            Row(Modifier.padding(top = Space.xl)) {
-                SecondaryButton("Reply", Lucide.Reply, { actions.reply(m) })
+            if (m.folder == "inbox" || m.folder == "archive" || m.folder == "sent") Row(Modifier.padding(top = Space.xl)) {
+                SecondaryButton(if (m.folder == "sent") "Write again" else "Reply", Lucide.Reply, { actions.reply(m) })
             }
         }
     }
@@ -908,39 +1022,6 @@ private fun ReaderEmpty() {
 
 // ─── Sorting rules ───────────────────────────────────────────────────────────
 
-@Composable
-private fun RulesScreen(box: MailboxState, onMenu: (() -> Unit)?) {
-    val p = Palette
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = 48.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 56.dp)) {
-                if (onMenu != null) IconButton(onMenu, Modifier.offset(x = (-12).dp)) { Icon(Lucide.Menu, "Sections and folders", tint = p.text) }
-                Text("Sorting rules", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-            }
-            Text("Checked top to bottom, after any message you moved by hand. Anything no rule matches is sorted by the built-in checks.",
-                 style = MaterialTheme.typography.bodyMedium, color = p.muted, modifier = Modifier.padding(bottom = Space.lg))
-        }
-        items(box.rules, key = { it.id }) { r ->
-            val s = box.section(r.sectionId)
-            Row(Modifier.fillMaxWidth().padding(bottom = Space.sm).clip(RoundedCornerShape(Radius.small)).background(p.surface)
-                    .border(1.dp, p.outline, RoundedCornerShape(Radius.small)).padding(Space.lg).semantics(mergeDescendants = true) {},
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(Sorter.ruleText(r), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text(if (r.source == "you") "Made by you" else "Built in", style = MaterialTheme.typography.bodySmall, color = p.muted)
-                }
-                Spacer(Modifier.width(Space.md))
-                if (s != null) {
-                    Row(Modifier.clip(Pill).background(p.raised).padding(horizontal = Space.md, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SectionMark(s, 15.dp); Spacer(Modifier.width(6.dp))
-                        Text(s.name, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-    }
-}
-
 // ─── Parts ───────────────────────────────────────────────────────────────────
 
 /** A section's icon in its own ink. Always shown beside the section's name, so screen readers skip it. */
@@ -977,6 +1058,19 @@ fun SecondaryButton(label: String, icon: ImageVector?, onClick: () -> Unit, modi
             .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (icon != null) { Icon(icon, null, Modifier.size(16.dp), tint = p.text); Spacer(Modifier.width(Space.sm)) }
         Text(label, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** A labelled action in the reader's toolbar, for the choices that need words (Not spam, Restore, Delete forever). */
+@Composable
+private fun ToolPill(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
+    val p = Palette
+    val ink = if (danger) p.danger else p.text
+    Row(Modifier.heightIn(min = 40.dp).clip(Pill).border(1.dp, if (danger) p.danger.copy(alpha = 0.4f) else p.outline, Pill)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(16.dp), tint = ink)
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
     }
 }
 
