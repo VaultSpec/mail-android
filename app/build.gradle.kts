@@ -88,6 +88,9 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+            // Jakarta Mail and Activation both ship these: keep both texts
+            merges += "META-INF/NOTICE.md"
+            merges += "META-INF/LICENSE.md"
         }
     }
 }
@@ -122,6 +125,10 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    // Reading decrypted messages on the device: MIME (Jakarta Mail's Android build) and HTML to plain text
+    implementation("com.sun.mail:android-mail:1.6.7")
+    implementation("com.sun.mail:android-activation:1.6.7")
+    implementation("org.jsoup:jsoup:1.18.3")
     // The account library's bindings call the Rust core through JNA
     implementation("net.java.dev.jna:jna:5.17.0@aar")
 

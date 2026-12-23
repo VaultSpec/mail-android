@@ -7,19 +7,23 @@ Where it is in [the Android plan](https://github.com/VaultSpec/vaultspec-mail/bl
 - **Phase 0:** the encryption format and the sorter, ported and checked against the web app's own output; the sample inbox (the same made-up people and messages as the web app's "look around" mode).
 - **Phase 1:** sign up and sign in with a VaultSpec account through the shared account library (the same Rust core and Kotlin client as Pass), the recovery key shown once, the address keys opened or made on the phone, and fingerprint or face unlock. An account made on the web opens here and the other way round.
 
-Reading, sorting and sending your own mail come in the next phases.
+- **Phase 2:** your mail on the phone. New mail and changes from other devices sync every 15 seconds while Mail is open, and on pull to refresh. The phone keeps an encrypted copy, so Mail opens offline (with fingerprint or face unlock). Each message is decrypted only while it's open: text, HTML in a locked-down viewer (no JavaScript, no network until you load a sender's images, links open in your browser), and files you can save. Read, starred and folder changes sync both ways, and sorting uses the account's shared sections and rules, so the phone and the web put mail in the same place.
+
+Moving mail between sections with rules, custom sections and sending come in the next phases.
 
 ## What's here
 
 | Path | What it is |
 |---|---|
 | `crypto/VSP.kt` | The VaultSpec primitives (X-Wing, AES-256-GCM, HKDF, Ed25519, ML-DSA-65), copied unchanged from Pass for Android |
-| `data/MailSession.kt` | A signed-in mailbox: the account's Mail key, then each address's keys (opened, or made and registered the first time), as the web's `live/session.ts` does |
+| `data/MailSession.kt` | A signed-in mailbox: the account's Mail key, each address's keys (opened, or made and registered the first time), then sync, bodies, message state and sorting settings, as the web's `live/session.ts` does |
+| `data/MailStore.kt` | The encrypted copy of the mailbox kept on the phone (rows as the server sent them, bodies still encrypted) |
+| `data/MimeReader.kt` | Reads a decrypted message: text, HTML (cleaned with jsoup) and files, as the web's `live/mime.ts` does |
 | `data/Device.kt` | What the phone keeps: the refresh token under an Android Keystore key, and the Mail key only under a Keystore key that needs a fingerprint or face |
 | `net/MailApi.kt` | The Mail API client: the account's session, renewed once when it expires |
 | `crypto/VSM.kt` | The Mail format: message keys wrapped to each address key, sealed summaries, bodies, state and settings |
 | `sort/Sorter.kt` | On-device sorting into sections, rules and the "why it's here" reason |
-| `ui/` | Theme (the VaultSpec app tokens with Mail's violet), Lucide icons, the Mail logo, sign-in and unlock (`Auth.kt`, `Account.kt`), the inbox |
+| `ui/` | Theme (the VaultSpec app tokens with Mail's violet), Lucide icons, the Mail logo, sign-in and unlock (`Auth.kt`, `Account.kt`), the inbox and reader, the HTML viewer (`HtmlBody.kt`) |
 | `spec/` | Test vectors made by the web app (`web/scripts/vectors.ts` in vaultspec-mail) and the official X-Wing vectors |
 
 ## Build
@@ -38,4 +42,4 @@ Releases go through Google Play.
 
 ## Licence
 
-GPL-3.0, like the other VaultSpec apps. Third-party icons and fonts: [ICONS.md](ICONS.md).
+GPL-3.0, like the other VaultSpec apps. Third-party icons and fonts: [ICONS.md](ICONS.md). Messages are read with JavaMail for Android (CDDL 1.1 / GPL 2 with the Classpath Exception) and jsoup (MIT).

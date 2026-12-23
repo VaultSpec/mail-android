@@ -111,6 +111,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import com.vaultspec.mail.data.Attachment
+import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.lifecycle.viewModelScope
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -126,7 +133,8 @@ private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), FIL
 
 /**
  * The mailbox the screens show. The sample inbox is held in memory (moves, rules and stars last until the app closes,
- * as on the web). A signed-in mailbox starts empty: reading your mail on the phone comes in the next update.
+ * as on the web). A signed-in mailbox fills from the phone's encrypted copy, then from the server; its changes go
+ * back through [onState] and [onSettings], sealed by the session.
  */
 class MailboxState(inbox: SampleMail.Inbox, val live: Boolean = false, val addresses: List<String> = emptyList()) {
     val me = inbox.me
@@ -134,6 +142,8 @@ class MailboxState(inbox: SampleMail.Inbox, val live: Boolean = false, val addre
     val messages = mutableStateListOf<Message>().apply { addAll(inbox.messages.sortedByDescending { it.date }) }
     val sections = mutableStateListOf<Section>().apply { addAll(Sorter.DEFAULT_SECTIONS) }
     val rules = mutableStateListOf<Rule>().apply { addAll(inbox.rules) }
+    var onState: ((Message) -> Unit)? = null
+    var onSettings: (() -> Unit)? = null
 
     fun placement(m: Message): Placement = Sorter.classify(m.sortable, rules, sections, contacts)
     fun section(id: String) = sections.firstOrNull { it.id == id }
@@ -149,7 +159,30 @@ class MailboxState(inbox: SampleMail.Inbox, val live: Boolean = false, val addre
 
     fun update(id: String, change: (Message) -> Message) {
         val i = messages.indexOfFirst { it.id == id }
-        if (i >= 0) messages[i] = change(messages[i])
+        if (i < 0) return
+        val before = messages[i]
+        val after = change(before)
+        messages[i] = after
+        if (before.unread != after.unread || before.starred != after.starred || before.folder != after.folder || before.sectionOverride != after.sectionOverride)
+            onState?.invoke(after)
+    }
+
+    /** New and changed mail from a sync. A message already open keeps its decrypted body; its state comes from the server. */
+    fun synced(upserts: List<Message>, deletes: List<String>) {
+        val gone = deletes.toSet()
+        val byId = upserts.associateBy { it.id }.toMutableMap()
+        val kept = messages.filter { it.id !in gone }.map { m ->
+            val u = byId.remove(m.id) ?: return@map m
+            if (m.bodyLoaded) u.copy(body = m.body, html = m.html, attachments = m.attachments, bodyLoaded = true) else u
+        }
+        val all = (byId.values + kept).sortedByDescending { it.date }
+        messages.clear(); messages.addAll(all)
+    }
+
+    /** Sections and rules from the account's shared settings. */
+    fun settings(s: List<Section>, r: List<Rule>) {
+        sections.clear(); sections.addAll(s)
+        rules.clear(); rules.addAll(r)
     }
 
     /** Move one message, or with [always] every message from its sender (a rule you can edit in Sorting rules). */
@@ -158,24 +191,98 @@ class MailboxState(inbox: SampleMail.Inbox, val live: Boolean = false, val addre
             val rule = Rule(UUID.randomUUID().toString(), "sender", m.from.email.lowercase(), sectionId, "you", true)
             rules.clear(); rules.addAll(Sorter.addRule(rules.toList(), rule))
             messages.filter { it.from.email.equals(m.from.email, ignoreCase = true) }.forEach { update(it.id) { x -> x.copy(sectionOverride = null) } }
+            onSettings?.invoke()
         } else {
             update(m.id) { it.copy(sectionOverride = sectionId) }
         }
     }
 }
 
+/** How the signed-in mailbox is getting on with the server. */
+enum class SyncStatus { SYNCING, OK, OFFLINE }
+
 // ─── App ─────────────────────────────────────────────────────────────────────
 
 /** Keeps the inbox, the open place and the open message through rotation, theme changes and resizing. */
 class MailViewModel(private val app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
     private var made: MailboxState? = null
+    private var live: MailSession? = null
     var place by mutableStateOf<Place>(Place.InSection("primary"))
     var openId by mutableStateOf<String?>(null)
+    var status by mutableStateOf(SyncStatus.SYNCING)
+        private set
+    var refreshing by mutableStateOf(false)
+        private set
+    /** Open messages whose body couldn't be fetched (offline); they open when a sync works again. */
+    val notDownloaded = mutableStateListOf<String>()
+    /** Set when a message couldn't be opened or a change couldn't be saved; the screen shows it once. */
+    var problem by mutableStateOf<String?>(null)
 
-    fun box(live: MailSession?): MailboxState = made ?: (if (live == null) MailboxState(SampleMail.load(app)) else {
-        val name = live.account.username ?: live.addresses.firstOrNull().orEmpty()
-        MailboxState(SampleMail.Inbox(Person(name, live.addresses.firstOrNull().orEmpty()), emptyList(), emptyList(), emptyList()), true, live.addresses)
+    fun box(session: MailSession?): MailboxState = made ?: (if (session == null) MailboxState(SampleMail.load(app)) else {
+        live = session
+        val name = session.account.username ?: session.addresses.firstOrNull().orEmpty()
+        MailboxState(SampleMail.Inbox(Person(name, session.addresses.firstOrNull().orEmpty()), emptyList(), emptyList(), emptyList()), true, session.addresses).apply {
+            // Signed in: start from the copy on the phone (works offline), like the web's empty rules until settings load
+            rules.clear()
+            session.cachedSettings()?.let { settings(it.sections, it.rules) }
+            synced(session.cached(), emptyList())
+            if (session.offline) status = SyncStatus.OFFLINE
+            onState = { m -> viewModelScope.launch { save { session.saveState(m) } } }
+            onSettings = { viewModelScope.launch { save { session.saveSettings(sections.toList(), rules.toList()) } } }
+            viewModelScope.launch {
+                runCatching { session.loadSettings() }.getOrNull()?.let { settings(it.sections, it.rules) }
+                sync()
+            }
+        }
     }).also { made = it }
+
+    private suspend fun save(block: suspend () -> Unit) {
+        try { block() } catch (e: com.vaultspec.mail.net.MailOfflineException) { status = SyncStatus.OFFLINE }
+        catch (e: Exception) { android.util.Log.w("VaultSpecMail", "Could not save", e); problem = "That change couldn't be saved. Try again." }
+    }
+
+    /** Pulls new mail and changes made on other devices. */
+    suspend fun sync() {
+        val session = live ?: return
+        val box = made ?: return
+        try {
+            // Changes made while offline go first, so the pull doesn't put the old state back
+            for (m in box.messages.toList()) if (m.remote && session.unsaved(m)) session.saveState(m)
+            val c = session.pull()
+            if (c.upserts.isNotEmpty() || c.deletes.isNotEmpty()) box.synced(c.upserts, c.deletes)
+            status = SyncStatus.OK
+            if (notDownloaded.isNotEmpty()) { val ids = notDownloaded.toList(); notDownloaded.clear(); ids.filter { it == openId }.forEach(::openBody) }
+        } catch (e: me.vaultspec.account.AccountOfflineException) { status = SyncStatus.OFFLINE }
+        catch (e: com.vaultspec.mail.net.MailOfflineException) { status = SyncStatus.OFFLINE }
+        catch (e: Exception) { android.util.Log.w("VaultSpecMail", "Sync failed", e); status = SyncStatus.OFFLINE }
+    }
+
+    fun refresh() = viewModelScope.launch { refreshing = true; sync(); refreshing = false }
+
+    /** Fetches (once) and decrypts the whole message while it's open. */
+    fun openBody(id: String) {
+        val session = live ?: return
+        val box = made ?: return
+        val m = box.messages.firstOrNull { it.id == id } ?: return
+        if (!m.remote || m.bodyLoaded) return
+        viewModelScope.launch {
+            try {
+                val full = session.body(id)
+                box.messages.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { i ->
+                    val now = box.messages[i]
+                    box.messages[i] = full.copy(unread = now.unread, starred = now.starred, folder = now.folder, sectionOverride = now.sectionOverride)
+                }
+            } catch (e: com.vaultspec.mail.net.MailOfflineException) {
+                status = SyncStatus.OFFLINE
+                if (id !in notDownloaded) notDownloaded += id
+            } catch (e: Exception) {
+                android.util.Log.w("VaultSpecMail", "Could not open the message", e)
+                box.update(id) { it.copy(body = listOf("This message couldn't be opened on this device."), bodyLoaded = true) }
+            }
+        }
+    }
+
+    fun file(id: String, index: Int) = live?.file(id, index)
 }
 
 /** The mailbox: [live] when signed in, null for the sample inbox. [onLeave] signs out, or leaves the sample. */
@@ -190,6 +297,41 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
 
     fun open(m: Message) { openId = m.id; box.update(m.id) { it.copy(unread = false) } }
     fun go(p: Place) { place = p; openId = null }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var saving by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val saveTo = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val (id, index) = saving ?: return@rememberLauncherForActivityResult
+        saving = null
+        val f = vm.file(id, index)
+        if (uri == null || f == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(f.data) } != null }.getOrDefault(false)
+            }
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(if (ok) "Saved ${f.name}" else "Couldn't save ${f.name}")
+        }
+    }
+    val sync = if (box.live) ListSync(vm.status, vm.refreshing) { vm.refresh() } else null
+
+    // Signed in: the open message is fetched and decrypted; new mail is checked every 15 seconds while Mail is on screen
+    LaunchedEffect(openId) { openId?.let(vm::openBody) }
+    if (box.live) {
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) { kotlinx.coroutines.delay(15_000); vm.sync() }
+            }
+        }
+    }
+    LaunchedEffect(vm.problem) {
+        val said = vm.problem ?: return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar(said)
+        vm.problem = null
+    }
+
     fun later(what: String) = scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar("$what comes in a later update.") }
     fun toFolder(m: Message, folder: Folder, said: String) {
         val before = m.folder
@@ -217,6 +359,7 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
             }
         },
         reply = { later("Replying") },
+        saveFile = { m, a -> saving = m.id to a.index; saveTo.launch(a.name) },
     )
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Palette.background)) {
@@ -230,11 +373,11 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                 VerticalRule()
                 Box(Modifier.width(380.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
                     if (place == Place.Rules) RulesScreen(box, onMenu = null)
-                    else MessageList(box, place, openId, onMenu = null, onOpen = ::open, onCompose = null)
+                    else MessageList(box, place, openId, onMenu = null, onOpen = ::open, onCompose = null, sync = sync)
                 }
                 VerticalRule()
                 Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
-                    if (open != null) Reader(box, open, actions, onBack = null) else ReaderEmpty()
+                    if (open != null) Reader(box, open, actions, onBack = null, notDownloaded = open.id in vm.notDownloaded) else ReaderEmpty()
                 }
             }
         } else {
@@ -258,9 +401,9 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                     val m = box.messages.firstOrNull { it.id == id }
                     Box(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
                         when {
-                            m != null -> Reader(box, m, actions, onBack = { openId = null })
+                            m != null -> Reader(box, m, actions, onBack = { openId = null }, notDownloaded = m.id in vm.notDownloaded)
                             place == Place.Rules -> RulesScreen(box, onMenu = menu)
-                            else -> MessageList(box, place, null, onMenu = menu, onOpen = ::open, onCompose = { later("Writing mail") })
+                            else -> MessageList(box, place, null, onMenu = menu, onOpen = ::open, onCompose = { later("Writing mail") }, sync = sync)
                         }
                     }
                 }
@@ -320,7 +463,7 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
                 Text(a, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                      modifier = Modifier.padding(start = 64.dp, top = Space.xs, end = Space.sm))
             }
-            Text("Your keys were opened on this phone. Mail you receive shows here in the next update.",
+            Text("Your keys were opened on this phone. Messages are decrypted here; the copy kept on the phone stays encrypted.",
                  style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(start = Space.sm, top = Space.md, end = Space.sm))
         } else {
             Text("Sample mail: every person and message here is made up.", style = MaterialTheme.typography.bodySmall, color = Palette.muted,
@@ -391,9 +534,10 @@ private fun AppearancePicker(modifier: Modifier = Modifier) {
 
 // ─── List ────────────────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MessageList(box: MailboxState, place: Place, selectedId: String?, onMenu: (() -> Unit)?, onOpen: (Message) -> Unit,
-                        onCompose: (() -> Unit)?) {
+                        onCompose: (() -> Unit)?, sync: ListSync? = null) {
     val p = Palette
     var query by remember(place) { mutableStateOf("") }
     var filter by remember(place) { mutableStateOf(Filter.ALL) }
@@ -419,7 +563,8 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
         contentWindowInsets = WindowInsets(0),
         floatingActionButton = { if (onCompose != null) PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.navigationBarsPadding(), tall = true) },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(bottom = 120.dp)) {
+      val list: @Composable () -> Unit = {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
             item {
                 Column(Modifier.padding(start = Space.lg, end = Space.lg, top = Space.sm)) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 56.dp)) {
@@ -432,6 +577,14 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
                         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                     }
                     if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium, color = p.muted)
+                    if (sync?.status == SyncStatus.OFFLINE) {
+                        Row(Modifier.padding(top = Space.md).fillMaxWidth().clip(RoundedCornerShape(Radius.small)).background(p.raised)
+                                .padding(horizontal = Space.md, vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Lucide.CloudOff, null, Modifier.size(16.dp), tint = p.muted)
+                            Spacer(Modifier.width(Space.sm))
+                            Text("Offline. Showing the mail kept on this phone.", style = MaterialTheme.typography.bodySmall, color = p.muted)
+                        }
+                    }
                     SearchField(query, { query = it }, "Search ${title.ifEmpty { "mail" }}", Modifier.padding(top = Space.lg))
                     Row(Modifier.padding(top = Space.md, bottom = Space.md).horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -440,20 +593,27 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
                 }
                 HorizontalDivider(color = p.outline)
             }
-            if (shown.isEmpty()) item { EmptyList(all.isEmpty(), title, box.live) }
+            if (shown.isEmpty()) item { EmptyList(all.isEmpty(), title, box.live && box.messages.isEmpty(), sync?.status) }
             items(shown, key = { it.id }) { m -> MessageRow(m, m.id == selectedId) { onOpen(m) } }
         }
+      }
+        if (sync == null) Box(Modifier.padding(pad)) { list() }
+        else PullToRefreshBox(sync.refreshing, sync.onRefresh, Modifier.fillMaxSize().padding(pad)) { list() }
     }
 }
 
+/** Pull to refresh and the offline note, for a signed-in mailbox. */
+class ListSync(val status: SyncStatus, val refreshing: Boolean, val onRefresh: () -> Unit)
+
 @Composable
-private fun EmptyList(nothingHere: Boolean, title: String, live: Boolean) {
+private fun EmptyList(nothingHere: Boolean, title: String, emptyMailbox: Boolean, status: SyncStatus?) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Lucide.Inbox, null, Modifier.size(28.dp), tint = Palette.faint)
         Spacer(Modifier.height(Space.md))
-        if (live && nothingHere) {
-            Text("Your mail comes to this phone next", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
-            Text("Reading mail here arrives in the next update. Until then, it's waiting for you, encrypted, at mail.vaultspec.me.",
+        if (emptyMailbox && nothingHere) {
+            Text(if (status == SyncStatus.SYNCING) "Getting your mail" else "No mail yet", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+            Text(if (status == SyncStatus.SYNCING) "Each message is decrypted on this phone as it arrives."
+                 else "Mail sent to your addresses lands here, sorted on this phone. Pull down to check again.",
                  style = MaterialTheme.typography.bodySmall, color = Palette.muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
             return@Column
         }
@@ -492,7 +652,7 @@ private fun MessageRow(m: Message, selected: Boolean, onClick: () -> Unit) {
                      maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 Text(m.preview, style = MaterialTheme.typography.bodySmall, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                      modifier = Modifier.padding(top = 2.dp))
-                if (m.attachments.isNotEmpty()) {
+                if (m.attachments.isNotEmpty() && (!m.remote || m.bodyLoaded)) {
                     Row(Modifier.padding(top = Space.sm), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Lucide.Paperclip, null, Modifier.size(13.dp), tint = p.muted)
                         Spacer(Modifier.width(Space.xs))
@@ -511,11 +671,12 @@ private fun MessageRow(m: Message, selected: Boolean, onClick: () -> Unit) {
 class ReaderActions(
     val archive: (Message) -> Unit, val spam: (Message) -> Unit, val delete: (Message) -> Unit, val star: (Message) -> Unit,
     val markUnread: (Message) -> Unit, val move: (Message, String, Boolean) -> Unit, val reply: (Message) -> Unit,
+    val saveFile: (Message, Attachment) -> Unit = { _, _ -> },
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack: (() -> Unit)?) {
+private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack: (() -> Unit)?, notDownloaded: Boolean = false) {
     val p = Palette
     val placed = box.placement(m)
     val section = box.section(placed.sectionId)
@@ -554,31 +715,53 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                     }, style = MaterialTheme.typography.bodyMedium)
                     Text("To ${m.to.joinToString { it.name.ifEmpty { it.email } }} · ${whenLong(m.date)}", style = MaterialTheme.typography.bodySmall,
                          color = p.muted, modifier = Modifier.padding(top = 2.dp))
+                    val outgoing = m.folder == "sent" || m.folder == "drafts"
+                    val e2e = if (outgoing) m.to.isNotEmpty() && m.to.all { isVaultSpec(it.email) } else m.e2e
                     Row(Modifier.padding(top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Lucide.Lock, null, Modifier.size(12.dp), tint = if (m.e2e) p.success else p.muted)
+                        Icon(Lucide.Lock, null, Modifier.size(12.dp), tint = if (e2e) p.success else p.muted)
                         Spacer(Modifier.width(Space.xs))
-                        Text(if (m.e2e) "End-to-end encrypted with post-quantum keys" else "Encrypted on arrival with your post-quantum key",
-                             style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = if (m.e2e) p.success else p.muted)
+                        Text(when {
+                                 e2e -> "End-to-end encrypted with post-quantum keys"
+                                 outgoing -> "Sent over TLS to an address outside VaultSpec. Your copy is encrypted."
+                                 else -> "Encrypted on arrival with your post-quantum key"
+                             }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = if (e2e) p.success else p.muted)
                     }
                 }
             }
-            Column(Modifier.padding(top = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-                for (para in m.body) Text(para, style = MaterialTheme.typography.bodyLarge, color = p.body)
+            SenderNotes(m)
+            when {
+                m.remote && !m.bodyLoaded -> Column(Modifier.padding(top = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                    for (para in m.body) Text(para, style = MaterialTheme.typography.bodyLarge, color = p.muted)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (notDownloaded) Icon(Lucide.CloudOff, null, Modifier.size(14.dp), tint = p.muted)
+                        else CircularProgressIndicator(Modifier.size(14.dp), color = p.muted, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(Space.sm))
+                        Text(if (notDownloaded) "Not on this phone yet. It opens when you're back online." else "Decrypting on this phone…",
+                             style = MaterialTheme.typography.bodySmall, color = p.muted)
+                    }
+                }
+                m.html != null -> HtmlBody(m.id, m.html, m.from.email)
+                else -> Column(Modifier.padding(top = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                    for (para in m.body) Text(para, style = MaterialTheme.typography.bodyLarge, color = p.body)
+                }
             }
             if (m.receipt.isNotEmpty()) Receipt(m.receipt)
             if (m.attachments.isNotEmpty()) {
                 Column(Modifier.padding(top = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     for (a in m.attachments) {
-                        Row(Modifier.clip(RoundedCornerShape(Radius.small)).background(p.surface).border(1.dp, p.outline, RoundedCornerShape(Radius.small))
+                        val canSave = a.index >= 0
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.small)).background(p.surface).border(1.dp, p.outline, RoundedCornerShape(Radius.small))
+                                .then(if (canSave) Modifier.clickable(role = Role.Button, onClickLabel = "Save ${a.name}") { actions.saveFile(m, a) } else Modifier)
                                 .padding(Space.md).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(p.raised), contentAlignment = Alignment.Center) {
                                 Icon(Lucide.FileText, null, Modifier.size(18.dp), tint = p.muted)
                             }
                             Spacer(Modifier.width(Space.md))
-                            Column {
-                                Text(a.name, style = MaterialTheme.typography.bodyMedium)
-                                Text("${a.size} · encrypted", style = MaterialTheme.typography.bodySmall, color = p.muted)
+                            Column(Modifier.weight(1f)) {
+                                Text(a.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (canSave) "${a.size} · decrypted on this phone" else "${a.size} · encrypted", style = MaterialTheme.typography.bodySmall, color = p.muted)
                             }
+                            if (canSave) Icon(Lucide.Download, null, Modifier.size(18.dp), tint = p.muted)
                         }
                     }
                 }
@@ -595,6 +778,50 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
         ModalBottomSheet({ moving = false }, sheetState = sheet, containerColor = p.surface) {
             MoveSheet(box, m, placed.sectionId) { id, always -> moving = false; if (id != placed.sectionId || always) actions.move(m, id, always) }
         }
+    }
+}
+
+private val VAULTSPEC = Regex("@(vaultspecmail\\.com|vaultspec\\.me)$", RegexOption.IGNORE_CASE)
+private fun isVaultSpec(email: String) = VAULTSPEC.containsMatchIn(email)
+
+/** Delivery failures and sender checks, the same notes the web shows. */
+@Composable
+private fun SenderNotes(m: Message) {
+    val p = Palette
+    val domain = m.from.email.substringAfter('@')
+    m.bounce?.let { b ->
+        Note(Lucide.Undo2, danger = false, buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(if (b.permanent) "Not delivered" else "Delivery delayed") }
+            if (b.recipients.isNotEmpty()) append(" to ${b.recipients.joinToString()}")
+            if (b.status != null) withStyle(SpanStyle(color = p.muted)) { append(" · code ${b.status}") }
+        })
+    }
+    val a = m.auth ?: return
+    when {
+        a.spoofedVaultSpec -> Note(Lucide.ShieldAlert, danger = true, buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Fake sender. ") }
+            append("This claims to be from a VaultSpec address but came from outside VaultSpec. Don't reply or click its links.")
+        })
+        a.dmarc == "fail" -> Note(Lucide.ShieldAlert, danger = true, buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Sender not confirmed. ") }
+            append("$domain says this message didn't come from them.")
+        })
+        a.spf == "fail" && a.dkim != "pass" -> Note(Lucide.ShieldAlert, danger = false,
+            AnnotatedString("We couldn't confirm this came from $domain. Be careful with links and attachments."))
+    }
+}
+
+@Composable
+private fun Note(icon: ImageVector, danger: Boolean, text: AnnotatedString) {
+    val p = Palette
+    val shape = RoundedCornerShape(Radius.small)
+    Row(Modifier.padding(top = Space.lg).fillMaxWidth().clip(shape)
+            .background(if (danger) p.danger.copy(alpha = 0.12f) else p.surface)
+            .border(1.dp, if (danger) p.danger.copy(alpha = 0.35f) else p.outline, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
+        Icon(icon, null, Modifier.size(16.dp).padding(top = 1.dp), tint = if (danger) p.danger else p.muted)
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = if (danger) p.text else p.body)
     }
 }
 

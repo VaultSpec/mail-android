@@ -20,3 +20,12 @@
 -keep class * implements com.sun.jna.** { *; }
 -keep class me.vaultspec.account.** { *; }
 -dontwarn java.awt.**
+
+# Jakarta Mail (Android build) finds its handlers by reflection and mailcap files
+-keep class com.sun.mail.** { *; }
+-keep class javax.mail.** { *; }
+-keep class javax.activation.** { *; }
+-keep class com.sun.activation.** { *; }
+-dontwarn java.awt.**
+-dontwarn java.beans.**
+-dontwarn javax.security.**

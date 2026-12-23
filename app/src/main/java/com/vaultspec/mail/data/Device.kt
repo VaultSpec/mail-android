@@ -34,6 +34,9 @@ class Device(private val context: Context) {
     private val prefs get() = context.getSharedPreferences("vaultspec-mail", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** The encrypted copy of an account's mailbox (erased with everything else by [eraseAll]). */
+    fun mailStore(accountId: String) = MailStore(dir, accountId)
+
     fun loadAccount(): StoredAccount? = File(dir, ACCOUNT).takeIf { it.exists() }
         ?.let { runCatching { json.decodeFromString(StoredAccount.serializer(), it.readText()) }.getOrNull() }
 

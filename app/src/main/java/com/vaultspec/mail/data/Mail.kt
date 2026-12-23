@@ -15,7 +15,8 @@ enum class Folder(val id: String, val label: String) {
     companion object { fun of(id: String) = entries.firstOrNull { it.id == id } ?: INBOX }
 }
 
-@Serializable data class Attachment(val name: String, val size: String)
+/** [index] finds the decrypted bytes of a live message's file (held in memory only, see MailSession.files). */
+@Serializable data class Attachment(val name: String, val size: String, val type: String = "", val index: Int = -1)
 
 /** A decrypted message as the app shows it. The same shape as the web app's Message (web/src/sorter.ts). */
 @Serializable
@@ -38,6 +39,20 @@ data class Message(
     val listUnsubscribe: Boolean = false,
     /** Set when you move one message without making a rule. */
     val sectionOverride: String? = null,
+    /** inbox, sent or draft: how the Mail server stored it. */
+    val kind: String = "inbox",
+    /** Sender checks made when it arrived, and delivery-failure details. */
+    val auth: com.vaultspec.mail.crypto.VSM.Auth? = null,
+    val bounce: com.vaultspec.mail.crypto.VSM.Bounce? = null,
+    /** Threading headers, for replies (phase 4). */
+    val messageId: String? = null,
+    val inReplyTo: String? = null,
+    val references: List<String> = emptyList(),
+    /** Came from the Mail server (not sample data); [bodyLoaded] once the whole message was decrypted here. */
+    val remote: Boolean = false,
+    val bodyLoaded: Boolean = false,
+    /** The message's HTML, sanitised, in memory only while it's open (shown in the locked-down viewer). */
+    @kotlinx.serialization.Transient val html: String? = null,
 ) {
     val sortable get() = Sortable(from, subject, listUnsubscribe, sectionOverride)
     val preview get() = body.joinToString(" ").replace(Regex("\\s+"), " ").trim()

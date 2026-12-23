@@ -58,6 +58,10 @@ object Lucide {
     val RotateCw: ImageVector by lazy { icon("rotate-cw", "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8 M21 3v5h-5") }
     val LockKeyhole: ImageVector by lazy { icon("lock-keyhole", "M11,16a1,1 0 1,0 2,0a1,1 0 1,0 -2,0 M5,10h14a2,2 0 0 1 2,2v8a2,2 0 0 1 -2,2h-14a2,2 0 0 1 -2,-2v-8a2,2 0 0 1 2,-2Z M7 10V7a5 5 0 0 1 10 0v3") }
 
+    val CloudOff: ImageVector by lazy { icon("cloud-off", "m2 2 20 20 M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193 M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07") }
+    val Download: ImageVector by lazy { icon("download", "M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5") }
+    val Picture: ImageVector by lazy { icon("image", "M5,3h14a2,2 0 0 1 2,2v14a2,2 0 0 1 -2,2h-14a2,2 0 0 1 -2,-2v-14a2,2 0 0 1 2,-2Z M7,9a2,2 0 1,0 4,0a2,2 0 1,0 -4,0 M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21") }
+
     // Section icons (Sorter.SECTION_ICONS)
     val User: ImageVector by lazy { icon("user", "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2 M8,7a4,4 0 1,0 8,0a4,4 0 1,0 -8,0") }
     val Briefcase: ImageVector by lazy { icon("briefcase", "M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16 M4,6h16a2,2 0 0 1 2,2v10a2,2 0 0 1 -2,2h-16a2,2 0 0 1 -2,-2v-10a2,2 0 0 1 2,-2Z") }
