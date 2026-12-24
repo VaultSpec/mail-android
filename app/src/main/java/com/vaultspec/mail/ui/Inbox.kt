@@ -257,6 +257,8 @@ class MailViewModel(private val app: android.app.Application) : androidx.lifecyc
     var place by mutableStateOf<Place>(Place.InSection("primary"))
     var openId by mutableStateOf<String?>(null)
     var settingsTab by mutableStateOf(0)
+    /** The guided look around is on screen */
+    var touring by mutableStateOf(false)
     private var ops: AccountOps? = null
     /** Settings' account: the signed-in one, or the sample's. Address changes reach the mailbox's From choices. */
     fun accountOps(box: MailboxState): AccountOps = ops ?: (live?.let { s -> LiveAccount(s) { box.addresses = it } } ?: SampleAccount()).also { ops = it }
@@ -427,6 +429,16 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
         }
     }
     val sync = if (box.live) ListSync(vm.status, vm.refreshing) { vm.refresh() } else null
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val targets = remember { TourTargets() }
+    val who = live?.account?.id ?: "sample"
+    // The guided look around: once per mailbox on this phone (a signed-in one once its mail is here), and again from Settings
+    val hasMail = box.messages.isNotEmpty()
+    LaunchedEffect(who, hasMail) {
+        if ((box.live && !hasMail) || TourSeen.get(context, who)) return@LaunchedEffect
+        kotlinx.coroutines.delay(700)
+        vm.touring = true
+    }
     var confirmDelete by remember { mutableStateOf<Message?>(null) }
 
     // Signed in: the open message is fetched and decrypted; new mail is checked every 15 seconds while Mail is on screen
@@ -507,6 +519,7 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
         )
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalTour provides targets) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Palette.background)) {
         val wide = maxWidth >= 840.dp
         val open = box.messages.firstOrNull { it.id == openId }
@@ -520,7 +533,7 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                 if (place == Place.Rules || place == Place.Settings) {
                     Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars), contentAlignment = Alignment.TopCenter) {
                         if (place == Place.Rules) SortingScreen(box, vm.sortingTab, { vm.sortingTab = it }, onMenu = null)
-                        else SettingsScreen(vm.accountOps(box), vm.settingsTab, { vm.settingsTab = it }, onMenu = null, notify = ::say)
+                        else SettingsScreen(vm.accountOps(box), vm.settingsTab, { vm.settingsTab = it }, onMenu = null, notify = ::say, onTour = { go(Place.InSection("primary")); vm.touring = true })
                     }
                 } else {
                     Box(Modifier.width(380.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
@@ -533,7 +546,6 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                 }
             }
         } else {
-            val drawer = rememberDrawerState(DrawerValue.Closed)
             BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
             BackHandler(!drawer.isOpen && open != null) { openId = null }
             ModalNavigationDrawer(
@@ -556,7 +568,7 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                         when {
                             m != null -> Reader(box, m, actions, onBack = { openId = null }, notDownloaded = m.id in vm.notDownloaded)
                             place == Place.Rules -> SortingScreen(box, vm.sortingTab, { vm.sortingTab = it }, onMenu = menu)
-                            place == Place.Settings -> SettingsScreen(vm.accountOps(box), vm.settingsTab, { vm.settingsTab = it }, onMenu = menu, notify = ::say)
+                            place == Place.Settings -> SettingsScreen(vm.accountOps(box), vm.settingsTab, { vm.settingsTab = it }, onMenu = menu, notify = ::say, onTour = { go(Place.InSection("primary")); vm.touring = true })
                             else -> MessageList(box, place, null, onMenu = menu, onOpen = ::open, onCompose = { vm.draft = com.vaultspec.mail.data.Draft() to "New message" }, sync = sync)
                         }
                     }
@@ -571,6 +583,36 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                 onDiscard = { vm.draft = null; say(if (d.id != null) "Changes discarded. The saved draft is still in Drafts." else "Discarded") })
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = if (wide || vm.draft != null) 16.dp else 88.dp))
+        if (vm.touring) {
+            val primary = Place.InSection("primary")
+            fun firstMail() = box.inPlace(primary).let { l -> l.firstOrNull { it.unread } ?: l.firstOrNull() }
+            fun drawerOpen(on: Boolean) { if (!wide) scope.launch { if (on) drawer.open() else drawer.close() } }
+            val steps = listOf(
+                TourStep("A quick look around",
+                         "${if (box.live) "Your mailbox" else "This sample mailbox"} sorts and opens mail on this phone. Here's where things are; it takes under a minute.",
+                         before = { vm.draft = null; drawerOpen(false); if (place != primary) go(primary) else openId = null }),
+                TourStep("Sections sort themselves",
+                         "Primary, Work, Transactional and the rest are worked out here, after each message is decrypted. The server never learns what your mail is about.",
+                         target = { it.around("section:") }, before = { openId = null; drawerOpen(true) }),
+                TourStep("Unopened mail stays sealed",
+                         "Mail you haven't opened keeps a band of tint, like the inside of a security envelope. It lifts once you open it.",
+                         target = { it["row.unread"] }, before = { drawerOpen(false); openId = null }),
+                TourStep("Who it was sealed for",
+                         "Every message says which of your addresses it was sealed for, how, and that it was opened only on this phone.",
+                         target = { it["env"] }, before = { firstMail()?.let { if (openId != it.id) open(it) } }),
+                TourStep("It always says why",
+                         "This line explains why a message is in its section. Not right? Move it once and tick \"Always\", and mail from that sender follows.",
+                         target = { it["why"] }),
+                TourStep("Write a message",
+                         "Mail to other VaultSpec addresses is encrypted end to end.",
+                         target = { it[if (wide) "compose.side" else "compose.list"] }, before = { if (!wide) openId = null }),
+                TourStep("Make it yours",
+                         "Your addresses, password, recovery and theme live in Settings. You can replay this tour from there.",
+                         target = { it["settings"] }, before = { drawerOpen(true) }),
+            )
+            TourOverlay(steps, targets) { vm.touring = false; drawerOpen(false); TourSeen.set(context, who) }
+        }
+    }
     }
 }
 
@@ -590,7 +632,7 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
             Spacer(Modifier.width(Space.md))
             Text("VaultSpec Mail", style = MaterialTheme.typography.titleMedium)
         }
-        PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.fillMaxWidth())
+        PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.fillMaxWidth().tourTarget("compose.side"))
 
         Row(Modifier.padding(top = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Text("Sections", style = MaterialTheme.typography.labelMedium, color = Palette.muted,
@@ -601,7 +643,7 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
         }
         for (s in box.sections.filterNot { it.hidden }) {
             val p = Place.InSection(s.id)
-            DrawerItem(s.name, place == p, box.unread(p), onClick = { go(p) }) { SectionMark(s, 18.dp) }
+            DrawerItem(s.name, place == p, box.unread(p), onClick = { go(p) }, Modifier.tourTarget("section:${s.id}")) { SectionMark(s, 18.dp) }
         }
         DrawerHeading("Folders")
         DrawerItem("Starred", place == Place.Starred, 0, onClick = { go(Place.Starred) }) { DrawerIcon(Lucide.Star) }
@@ -613,7 +655,7 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
         }
         Spacer(Modifier.height(Space.lg))
         DrawerItem("Sorting rules", place == Place.Rules, 0, onClick = { onRules(); go(Place.Rules) }) { DrawerIcon(Lucide.SlidersHorizontal) }
-        DrawerItem("Settings", place == Place.Settings, 0, onClick = { go(Place.Settings) }) { DrawerIcon(Lucide.Settings) }
+        DrawerItem("Settings", place == Place.Settings, 0, onClick = { go(Place.Settings) }, Modifier.tourTarget("settings")) { DrawerIcon(Lucide.Settings) }
 
         HorizontalDivider(Modifier.padding(vertical = Space.md), color = Palette.outline)
         Row(Modifier.padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
@@ -660,10 +702,10 @@ private fun DrawerHeading(text: String) =
 private fun DrawerIcon(icon: ImageVector) = Icon(icon, null, Modifier.size(18.dp), tint = Palette.muted)
 
 @Composable
-private fun DrawerItem(label: String, selected: Boolean, count: Int, onClick: () -> Unit, lead: @Composable () -> Unit) {
+private fun DrawerItem(label: String, selected: Boolean, count: Int, onClick: () -> Unit, modifier: Modifier = Modifier, lead: @Composable () -> Unit) {
     val p = Palette
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.small)).background(if (selected) p.pressed else Color.Transparent)
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.small)).background(if (selected) p.pressed else Color.Transparent)
             .clickable(role = Role.Tab, onClick = onClick).semantics(mergeDescendants = true) {
                 this.selected = selected
                 if (count > 0) stateDescription = "$count unread"
@@ -708,7 +750,7 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
     Scaffold(
         containerColor = p.background,
         contentWindowInsets = WindowInsets(0),
-        floatingActionButton = { if (onCompose != null) PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.navigationBarsPadding(), tall = true) },
+        floatingActionButton = { if (onCompose != null) PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.navigationBarsPadding().tourTarget("compose.list"), tall = true) },
     ) { pad ->
       val list: @Composable () -> Unit = {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
@@ -741,7 +783,10 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
                 HorizontalDivider(color = p.outline)
             }
             if (shown.isEmpty()) item { EmptyList(all.isEmpty(), title, box.live && box.messages.isEmpty(), sync?.status) }
-            items(shown, key = { it.id }) { m -> MessageRow(m, m.id == selectedId) { onOpen(m) } }
+            val firstUnread = shown.firstOrNull { it.unread }?.id
+            items(shown, key = { it.id }) { m ->
+                Box(if (m.id == firstUnread) Modifier.tourTarget("row.unread") else Modifier) { MessageRow(m, m.id == selectedId) { onOpen(m) } }
+            }
         }
       }
         if (sync == null) Box(Modifier.padding(pad)) { list() }
@@ -898,7 +943,7 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
     val e2e = if (outgoing) m.to.isNotEmpty() && m.to.all { isVaultSpec(it.email) } else m.e2e
 
     Column(Modifier.fillMaxSize()) {
-        EnvelopeHeader(m, box.mine, outgoing, e2e)
+        Box(Modifier.tourTarget("env")) { EnvelopeHeader(m, box.mine, outgoing, e2e) }
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconButton(onBack) { Icon(Lucide.ArrowLeft, "Back to the list", tint = p.text) }
             // The same choices per folder as the web's reader
@@ -985,7 +1030,7 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                     }
                 }
             }
-            if (m.folder == "inbox" && section != null) WhyHere(section, placed) { moving = true }
+            if (m.folder == "inbox" && section != null) Box(Modifier.tourTarget("why")) { WhyHere(section, placed) { moving = true } }
             if (m.folder == "inbox" || m.folder == "archive" || m.folder == "sent") FlowRow(Modifier.padding(top = Space.xl),
                     horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 PrimaryButton(if (m.folder == "sent") "Write again" else "Reply", Lucide.Reply, { actions.reply(m) })
