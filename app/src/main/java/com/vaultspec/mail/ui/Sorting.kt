@@ -228,7 +228,7 @@ private fun SectionCard(box: MailboxState, s: Section, count: Int, first: Boolea
     var confirming by remember { mutableStateOf(false) }
     Card(Modifier.padding(bottom = Space.sm), bottom = if (editing) Space.lg else Space.xs) {
         Row(Modifier.alpha(if (s.hidden) 0.55f else 1f).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(p.raised), contentAlignment = Alignment.Center) { SectionMark(s, 20.dp) }
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(Radius.small)).background(p.raised), contentAlignment = Alignment.Center) { SectionMark(s, 20.dp) }
             Spacer(Modifier.width(Space.md))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,8 +287,8 @@ private fun SectionForm(initial: Section, submit: String, onCancel: (() -> Unit)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (i in Sorter.SECTION_ICONS) {
             val on = icon == i
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) p.raised else Color.Transparent)
-                    .border(1.dp, if (on) p.strong else p.outline, RoundedCornerShape(12.dp))
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(Radius.small)).background(if (on) p.raised else Color.Transparent)
+                    .border(1.dp, if (on) p.strong else p.outline, RoundedCornerShape(Radius.small))
                     .clickable(role = Role.RadioButton, onClickLabel = ICON_LABEL[i]) { icon = i }
                     .semantics { selected = on; contentDescription = ICON_LABEL[i] ?: i }, contentAlignment = Alignment.Center) {
                 Icon(Lucide.section(i), null, Modifier.size(19.dp), tint = if (on) ink else p.muted)

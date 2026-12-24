@@ -18,7 +18,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +25,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,62 +36,65 @@ import com.vaultspec.mail.sort.Section
 import com.vaultspec.mail.sort.Sorter
 
 // ─── Tokens ──────────────────────────────────────────────────────────────────
-// Grounds, surfaces, text and type are the VaultSpec app tokens (Pass Android ui/Theme.kt, Pass web, Mail web).
-// The accent is Mail's own: the violet of the Mail icon (#5B6CFF → #A24DFF), deepened so white labels pass AA.
+// The Security envelope look, the same values as web/src/styles.css: paper and navy ink, wax-seal red only for the
+// seal, unread mail and danger, and the fine tint printed inside envelopes for what is still sealed.
 
 @Immutable
 data class MailColors(
     val background: Color, val side: Color, val surface: Color, val raised: Color, val pressed: Color,
     val outline: Color, val strong: Color,
     val text: Color, val body: Color, val muted: Color, val faint: Color,
-    /** [accent] fills selected and primary controls under [onAccent]; [accentText] is the brand colour for text and icons. */
+    /** [accent] is the ink that fills the one primary control, under [onAccent]; [accentText] is for links. */
     val accent: Color, val onAccent: Color, val accentText: Color,
-    val success: Color, val danger: Color, val dark: Boolean,
+    /** Wax-seal red: the seal, unread mail, the caret. [tint] draws the envelope's security pattern. */
+    val seal: Color, val tint: Color,
+    val success: Color, val danger: Color, val favorite: Color, val dark: Boolean,
+    /** Section inks for the stored palette (Sorter.PALETTE), drawn for this theme. */
+    val sectionInks: List<Color>,
 )
 
-// Contrast (WCAG): text on surface 15.8:1, muted on surface 6.2:1, white on accent 4.6:1, accentText 7.2:1 on dark
-// surfaces and 6.1:1 on white. Faint is for placeholders only. Same values as web/src/styles.css.
+// Contrast (WCAG AA): every text colour passes 4.5:1 on its grounds, faint included, in both themes.
 private val DarkColors = MailColors(
-    background = Color(0xFF0B0B0C), side = Color(0xFF111113), surface = Color(0xFF1B1B1E), raised = Color(0xFF26262A),
-    pressed = Color(0xFF2E2E33), outline = Color(0xFF29292D), strong = Color(0xFF3A3A40),
-    text = Color(0xFFF5F5F7), body = Color(0xFFD9D9DF), muted = Color(0xFF9A9AA3), faint = Color(0xFF6B6B73),
-    accent = Color(0xFF6A5CFF), onAccent = Color.White, accentText = Color(0xFFA69CFF),
-    success = Color(0xFF34D399), danger = Color(0xFFFF5A5F), dark = true,
+    background = Color(0xFF0D1322), side = Color(0xFF111A2C), surface = Color(0xFF152035), raised = Color(0xFF1C2842),
+    pressed = Color(0xFF24314F), outline = Color(0xFF222E47), strong = Color(0xFF34425F),
+    text = Color(0xFFEEF1F7), body = Color(0xFFC8CFDD), muted = Color(0xFFA0AAC0), faint = Color(0xFF8E99B2),
+    accent = Color(0xFFE8ECF5), onAccent = Color(0xFF101A2E), accentText = Color(0xFFA9BFF2),
+    seal = Color(0xFFE2656C), tint = Color(0xFF8B98B3),
+    success = Color(0xFF6CC79A), danger = Color(0xFFF07A72), favorite = Color(0xFFE5B350), dark = true,
+    sectionInks = listOf(0xFFEEF1F7, 0xFF7FA6EC, 0xFF6CC79A, 0xFF6EC3D3, 0xFFE0B55A, 0xFFEC84AE, 0xFFA9C868, 0xFFEE9670, 0xFFB59AE6, 0xFFD8C25A, 0xFFE68CC0).map { Color(it) },
 )
 private val LightColors = MailColors(
-    background = Color.White, side = Color(0xFFF2F2F4), surface = Color(0xFFF2F2F4), raised = Color(0xFFE9E9ED),
-    pressed = Color(0xFFE0E0E5), outline = Color(0xFFE4E4E8), strong = Color(0xFFD0D0D7),
-    text = Color(0xFF131A2E), body = Color(0xFF2C3345), muted = Color(0xFF5B6478), faint = Color(0xFF8B92A3),
-    accent = Color(0xFF6A5CFF), onAccent = Color.White, accentText = Color(0xFF5B46E5),
-    success = Color(0xFF12855C), danger = Color(0xFFD93036), dark = false,
+    background = Color(0xFFFBFBF8), side = Color(0xFFF1F3F7), surface = Color(0xFFF4F5F8), raised = Color(0xFFE9ECF2),
+    pressed = Color(0xFFDFE3EB), outline = Color(0xFFE1E5EC), strong = Color(0xFFC6CDD9),
+    text = Color(0xFF16213A), body = Color(0xFF34405A), muted = Color(0xFF56607A), faint = Color(0xFF626B82),
+    accent = Color(0xFF16213A), onAccent = Color.White, accentText = Color(0xFF24448A),
+    seal = Color(0xFFA3242B), tint = Color(0xFF5D6B85),
+    success = Color(0xFF2C6A4C), danger = Color(0xFFB3261E), favorite = Color(0xFFA86A12), dark = false,
+    sectionInks = listOf(0xFF16213A, 0xFF2F5FA8, 0xFF2C7A55, 0xFF2B7A8C, 0xFF9A6B12, 0xFFB0356A, 0xFF5F7A1E, 0xFFB5532C, 0xFF6F4FA0, 0xFF8A7414, 0xFFA8457E).map { Color(it) },
 )
 
 val LocalMailColors = staticCompositionLocalOf { DarkColors }
 val Palette: MailColors @Composable get() = LocalMailColors.current
 
-/** The Mail icon's gradient. For artwork (the logo), not behind text. */
-val LogoGradient = Brush.linearGradient(listOf(Color(0xFF5B6CFF), Color(0xFFA24DFF)))
+/** The Mail icon's tile: solid wax-seal red, the same in both themes. */
+val LogoRed = Color(0xFFA3242B)
 
-/** The one primary action (New message, Send): the logo's hues, deep enough for white labels at both ends. */
-val ActionGradient = Brush.horizontalGradient(listOf(Color(0xFF4F5EF5), Color(0xFF9440F5)))
+/** Starred mail: the theme's amber. */
+val Favorite: Color @Composable get() = Palette.favorite
 
-val Favorite = Color(0xFFFFD23F)
-
-/** A section's ink: Primary uses the text colour, the rest their own hex, as on the web. */
+/**
+ * A section's ink. Stored colours are Sorter.PALETTE values, shared with the web and synced settings; each one is
+ * drawn in its ink for this theme, as the web's ink() does. A colour outside the palette keeps its own hex.
+ */
 @Composable
-fun Section.ink(): Color = if (color == Sorter.TEXT_COLOR) Palette.text else parseHex(color) ?: Palette.faint
+fun Section.ink(): Color {
+    val i = Sorter.PALETTE.indexOfFirst { it.equals(color, ignoreCase = true) }
+    return if (i >= 0) Palette.sectionInks[i] else parseHex(color) ?: Palette.faint
+}
 
 fun parseHex(hex: String): Color? =
     hex.removePrefix("#").takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
 
-private val AvatarTones = listOf(0xFF5B4B8A, 0xFF2F6B55, 0xFF8A5A3C, 0xFF3C5F8A, 0xFF8A3C5F, 0xFF5F6B2F, 0xFF3C7A8A, 0xFF7A4B2F)
-
-/** The same tone the web app picks for an address (web/src/ui/bits.tsx). */
-fun avatarTone(email: String): Color {
-    var h = 0L
-    for (c in email) h = (h * 31 + c.code) and 0xFFFFFFFFL
-    return Color(AvatarTones[(h % AvatarTones.size).toInt()])
-}
 
 fun initials(name: String, email: String): String {
     val words = name.filter { it.isLetterOrDigit() || it == ' ' }.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -108,28 +112,36 @@ object Space {
     val xxl = 32.dp
 }
 
-/** Corner radii, as on the web: 14 (rows, chips' cards), 20 (cards, sheets), 28 (dialogs). Controls are pills. */
+/** Corner radii, as on the web: 6 (controls, rows), 8 (grouped lists, sheets), 12 (dialogs). */
 object Radius {
-    val small = 14.dp
-    val medium = 20.dp
-    val large = 28.dp
+    val small = 6.dp
+    val medium = 8.dp
+    val large = 12.dp
 }
 
-val Pill: Shape = RoundedCornerShape(50)
+/** Buttons and chips: squared, like the web's 6px controls. (The name stays from the older pill look.) */
+val Pill: Shape = RoundedCornerShape(Radius.small)
 
-private val Inter = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal), Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold), Font(R.font.inter_bold, FontWeight.Bold),
+// Public Sans for the interface, Source Serif 4 for subjects and titles: one variable file each (OFL, see licenses/).
+@OptIn(ExperimentalTextApi::class)
+private fun variable(res: Int, weight: FontWeight) =
+    Font(res, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+
+private val Sans = FontFamily(
+    variable(R.font.public_sans, FontWeight.Normal), variable(R.font.public_sans, FontWeight.Medium),
+    variable(R.font.public_sans, FontWeight.SemiBold), variable(R.font.public_sans, FontWeight.Bold),
 )
+val Serif = FontFamily(variable(R.font.source_serif_4, FontWeight.SemiBold), variable(R.font.source_serif_4, FontWeight.Bold))
 
-private fun style(size: Double, weight: FontWeight, line: Double = size * 1.35, tracking: Double = 0.0, features: String? = null) =
-    TextStyle(fontFamily = Inter, fontSize = size.sp, fontWeight = weight, lineHeight = line.sp, letterSpacing = tracking.sp,
+private fun style(size: Double, weight: FontWeight, line: Double = size * 1.4, tracking: Double = 0.0, features: String? = null, family: FontFamily = Sans) =
+    TextStyle(fontFamily = family, fontSize = size.sp, fontWeight = weight, lineHeight = line.sp, letterSpacing = tracking.sp,
               fontFeatureSettings = features)
 
 private val MailTypography = Typography(
-    displaySmall = style(36.0, FontWeight.SemiBold, line = 44.0, tracking = -1.2),
-    headlineLarge = style(30.0, FontWeight.Bold, tracking = -0.9), headlineMedium = style(26.0, FontWeight.Bold, tracking = -0.7),
-    headlineSmall = style(22.0, FontWeight.Bold, tracking = -0.5),
+    displaySmall = style(32.0, FontWeight.SemiBold, line = 40.0, tracking = -0.4, family = Serif),
+    headlineLarge = style(28.0, FontWeight.SemiBold, line = 34.0, tracking = -0.3, family = Serif),
+    headlineMedium = style(24.0, FontWeight.SemiBold, line = 30.0, tracking = -0.25, family = Serif),
+    headlineSmall = style(21.0, FontWeight.SemiBold, line = 27.0, tracking = -0.2, family = Serif),
     titleLarge = style(18.0, FontWeight.SemiBold, tracking = -0.2), titleMedium = style(16.0, FontWeight.SemiBold, tracking = -0.1),
     titleSmall = style(14.0, FontWeight.SemiBold), bodyLarge = style(16.0, FontWeight.Normal, line = 24.0),
     bodyMedium = style(14.0, FontWeight.Normal), bodySmall = style(13.0, FontWeight.Normal),

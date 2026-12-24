@@ -281,7 +281,7 @@ private fun OfferBiometrics(model: AccountModel, screen: Screen.OfferBiometrics)
     AuthPage {
         Spacer(Modifier.height(Space.xl))
         Box(Modifier.size(64.dp).clip(RoundedCornerShape(Radius.large)).background(Palette.raised), contentAlignment = Alignment.Center) {
-            Icon(Lucide.Fingerprint, null, Modifier.size(30.dp), tint = Palette.accentText)
+            Icon(Lucide.Fingerprint, null, Modifier.size(30.dp), tint = Palette.text)
         }
         Spacer(Modifier.height(Space.xl))
         Title("Open Mail with your fingerprint or face?",
@@ -314,7 +314,7 @@ private fun Locked(model: AccountModel, screen: Screen.Locked) {
     AuthPage {
         Spacer(Modifier.height(Space.lg))
         Box(Modifier.size(64.dp).clip(RoundedCornerShape(Radius.large)).background(Palette.raised), contentAlignment = Alignment.Center) {
-            Icon(Lucide.LockKeyhole, null, Modifier.size(28.dp), tint = Palette.accentText)
+            Icon(Lucide.LockKeyhole, null, Modifier.size(28.dp), tint = Palette.text)
         }
         Spacer(Modifier.height(Space.xl))
         Title("Mail is locked", null)
@@ -418,7 +418,7 @@ private fun Label(text: String) =
     Text(text, style = MaterialTheme.typography.labelLarge, color = Palette.body, modifier = Modifier.padding(top = Space.md, bottom = Space.sm))
 
 @Composable
-private fun Hint(text: String, color: Color = Palette.muted, live: Boolean = false) =
+internal fun Hint(text: String, color: Color = Palette.muted, live: Boolean = false) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = color,
          modifier = Modifier.padding(top = Space.sm).then(if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier))
 
@@ -461,7 +461,7 @@ internal fun Input(value: String, onChange: (String) -> Unit, placeholder: Strin
 }
 
 @Composable
-private fun DomainPicker(domain: String, onPick: (String) -> Unit) {
+internal fun DomainPicker(domain: String, onPick: (String) -> Unit) {
     val p = Palette
     var open by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(Radius.small)
@@ -481,7 +481,7 @@ private fun DomainPicker(domain: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun ErrorText(text: String?) {
+internal fun ErrorText(text: String?) {
     if (text == null) { Spacer(Modifier.height(Space.lg)); return }
     Text(text, style = MaterialTheme.typography.bodyMedium, color = Palette.danger,
          modifier = Modifier.padding(vertical = Space.md).semantics { liveRegion = LiveRegionMode.Assertive })
