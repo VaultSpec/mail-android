@@ -303,6 +303,7 @@ private fun AccountTab(a: AccountInfo, ops: AccountOps, setAccount: (AccountInfo
                 }
             }
         }
+        Line("Emails from VaultSpec", "Notices about your account, like a new sign-in or a password change, go to your main address and your recovery email. Codes for getting back in go only to your recovery email, because you can't open your inbox when you're locked out.")
     }
 }
 
