@@ -75,6 +75,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -112,24 +113,55 @@ fun MailRoot(model: AccountModel = androidx.lifecycle.viewmodel.compose.viewMode
 
 // ─── Screens ─────────────────────────────────────────────────────────────────
 
+/** One plain promise on the welcome screen, between hairlines. */
+@Composable
+private fun Promise(title: String, detail: String) {
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.outline))
+        Column(Modifier.padding(vertical = Space.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+        }
+    }
+}
+
+/** The first screen: what Mail is in a sentence, three plain promises, and the way in. Same look as Pass's. */
 @Composable
 private fun Welcome(model: AccountModel) {
-    AuthPage(brand = false) {
-        Spacer(Modifier.height(Space.xl))
-        MailLogo(72.dp)
-        Spacer(Modifier.height(Space.xl))
-        Text("VaultSpec Mail", style = MaterialTheme.typography.labelLarge, color = Palette.muted)
-        Spacer(Modifier.height(Space.sm))
-        Text("Your inbox. Sealed for you alone.", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-        Spacer(Modifier.height(Space.md))
-        Text("Email encrypted with post-quantum keys that only your devices hold, in an inbox that sorts itself on your device, the way you want it.",
-             style = MaterialTheme.typography.bodyLarge, color = Palette.muted)
-        Spacer(Modifier.height(40.dp))
-        PrimaryButton("Create your address", null, { model.go(Screen.SignUp) }, Modifier.fillMaxWidth(), tall = true)
-        Spacer(Modifier.height(Space.md))
-        SecondaryButton("Sign in", null, { model.go(Screen.SignIn) }, Modifier.fillMaxWidth().heightIn(min = 56.dp))
-        Spacer(Modifier.height(Space.lg))
-        LinkButton("Look around with sample mail", Modifier.align(Alignment.CenterHorizontally)) { model.go(Screen.Sample) }
+    val p = Palette
+    Box(Modifier.fillMaxSize().background(p.background)) {
+        // The envelope's security tint along the top, fading into the paper
+        Box(Modifier.fillMaxWidth().height(140.dp).securityTint(p.tint)) {
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(p.background.copy(alpha = 0.25f), p.background))))
+        }
+        Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.xl, vertical = Space.lg),
+               horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
+                Spacer(Modifier.height(56.dp))
+                MailLogo(64.dp)
+                Spacer(Modifier.height(Space.xl))
+                Text("VaultSpec Mail", style = MaterialTheme.typography.labelLarge, color = p.muted)
+                Spacer(Modifier.height(Space.sm))
+                Text("Your inbox. Sealed for you alone.", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(Space.md))
+                Text("Email encrypted with post-quantum keys that only your devices hold, in an inbox that sorts itself on your device, the way you want it.",
+                     style = MaterialTheme.typography.bodyLarge, color = p.muted)
+                Spacer(Modifier.height(Space.xl))
+                Promise("Post-quantum keys", "Every message key is protected with X-Wing (ML-KEM-768 and X25519). Someone would have to break both.")
+                Promise("Sorted on this phone", "Sections are decided here, and every message shows why it landed where it did.")
+                Promise("Two addresses, one username", "Pick a username and it's yours at both vaultspecmail.com and vaultspec.me.")
+                Box(Modifier.fillMaxWidth().height(1.dp).background(p.outline))
+                Spacer(Modifier.height(40.dp))
+                PrimaryButton("Create your address", null, { model.go(Screen.SignUp) }, Modifier.fillMaxWidth(), tall = true)
+                Spacer(Modifier.height(Space.md))
+                SecondaryButton("Sign in", null, { model.go(Screen.SignIn) }, Modifier.fillMaxWidth().heightIn(min = 56.dp))
+                Spacer(Modifier.height(Space.lg))
+                LinkButton("Look around with sample mail", Modifier.align(Alignment.CenterHorizontally)) { model.go(Screen.Sample) }
+                Spacer(Modifier.height(Space.lg))
+                Text("One VaultSpec account signs you in to Mail, Pass and Authenticator.",
+                     style = MaterialTheme.typography.bodySmall, color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 
