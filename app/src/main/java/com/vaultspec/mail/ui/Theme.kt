@@ -114,12 +114,12 @@ object Space {
 
 /** Corner radii, as on the web: 6 (controls, rows), 8 (grouped lists, sheets), 12 (dialogs). */
 object Radius {
-    val small = 6.dp
-    val medium = 8.dp
-    val large = 12.dp
+    val small = 10.dp
+    val medium = 14.dp
+    val large = 18.dp
 }
 
-/** Buttons and chips: squared, like the web's 6px controls. (The name stays from the older pill look.) */
+/** Buttons and chips: softly rounded, like the web's 10px controls. (The name stays from the older pill look.) */
 val Pill: Shape = RoundedCornerShape(Radius.small)
 
 // Public Sans for the interface, Source Serif 4 for subjects and titles: one variable file each (OFL, see licenses/).

@@ -632,7 +632,7 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
             Spacer(Modifier.width(Space.md))
             Text("VaultSpec Mail", style = MaterialTheme.typography.titleMedium)
         }
-        PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.fillMaxWidth().tourTarget("compose.side"))
+        PrimaryButton("New message", Ph.PenLine, onCompose, Modifier.fillMaxWidth().tourTarget("compose.side"))
 
         Row(Modifier.padding(top = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Text("Sections", style = MaterialTheme.typography.labelMedium, color = Palette.muted,
@@ -646,16 +646,16 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
             DrawerItem(s.name, place == p, box.unread(p), onClick = { go(p) }, Modifier.tourTarget("section:${s.id}")) { SectionMark(s, 18.dp) }
         }
         DrawerHeading("Folders")
-        DrawerItem("Starred", place == Place.Starred, 0, onClick = { go(Place.Starred) }) { DrawerIcon(Lucide.Star) }
-        for ((folder, icon) in listOf(Folder.DRAFTS to Lucide.FileText, Folder.SENT to Lucide.Send, Folder.ARCHIVE to Lucide.Archive,
-                                      Folder.SPAM to Lucide.OctagonAlert, Folder.TRASH to Lucide.Trash2)) {
+        DrawerItem("Starred", place == Place.Starred, 0, onClick = { go(Place.Starred) }) { DrawerIcon(Ph.Star) }
+        for ((folder, icon) in listOf(Folder.DRAFTS to Ph.FileText, Folder.SENT to Ph.Send, Folder.ARCHIVE to Ph.Archive,
+                                      Folder.SPAM to Ph.OctagonAlert, Folder.TRASH to Ph.Trash2)) {
             val p = Place.InFolder(folder)
             val count = if (folder == Folder.DRAFTS) box.inPlace(p).size else if (folder == Folder.SPAM) box.unread(p) else 0
             DrawerItem(folder.label, place == p, count, onClick = { go(p) }) { DrawerIcon(icon) }
         }
         Spacer(Modifier.height(Space.lg))
-        DrawerItem("Sorting rules", place == Place.Rules, 0, onClick = { onRules(); go(Place.Rules) }) { DrawerIcon(Lucide.SlidersHorizontal) }
-        DrawerItem("Settings", place == Place.Settings, 0, onClick = { go(Place.Settings) }, Modifier.tourTarget("settings")) { DrawerIcon(Lucide.Settings) }
+        DrawerItem("Sorting rules", place == Place.Rules, 0, onClick = { onRules(); go(Place.Rules) }) { DrawerIcon(Ph.SlidersHorizontal) }
+        DrawerItem("Settings", place == Place.Settings, 0, onClick = { go(Place.Settings) }, Modifier.tourTarget("settings")) { DrawerIcon(Ph.Settings) }
 
         HorizontalDivider(Modifier.padding(vertical = Space.md), color = Palette.outline)
         Row(Modifier.padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
@@ -666,7 +666,7 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
                 Text(box.me.email, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton({ if (box.live) confirming = true else scope.launch { onLeave() } }) {
-                Icon(Lucide.LogOut, if (box.live) "Sign out" else "Leave sample mail", Modifier.size(18.dp), tint = Palette.muted)
+                Icon(Ph.LogOut, if (box.live) "Sign out" else "Leave sample mail", Modifier.size(18.dp), tint = Palette.muted)
             }
         }
         if (box.live) {
@@ -750,7 +750,7 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
     Scaffold(
         containerColor = p.background,
         contentWindowInsets = WindowInsets(0),
-        floatingActionButton = { if (onCompose != null) PrimaryButton("New message", Lucide.PenLine, onCompose, Modifier.navigationBarsPadding().tourTarget("compose.list"), tall = true) },
+        floatingActionButton = { if (onCompose != null) PrimaryButton("New message", Ph.PenLine, onCompose, Modifier.navigationBarsPadding().tourTarget("compose.list"), tall = true) },
     ) { pad ->
       val list: @Composable () -> Unit = {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
@@ -759,7 +759,7 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 56.dp)) {
                         if (onMenu != null) {
                             IconButton(onMenu, Modifier.padding(end = Space.xs).offset(x = (-12).dp)) {
-                                Icon(Lucide.Menu, "Sections and folders", tint = p.text)
+                                Icon(Ph.Menu, "Sections and folders", tint = p.text)
                             }
                         }
                         if (section != null) { SectionMark(section, 24.dp); Spacer(Modifier.width(Space.md)) }
@@ -769,7 +769,7 @@ private fun MessageList(box: MailboxState, place: Place, selectedId: String?, on
                     if (sync?.status == SyncStatus.OFFLINE) {
                         Row(Modifier.padding(top = Space.md).fillMaxWidth().clip(RoundedCornerShape(Radius.small)).background(p.raised)
                                 .padding(horizontal = Space.md, vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Lucide.CloudOff, null, Modifier.size(16.dp), tint = p.muted)
+                            Icon(Ph.CloudOff, null, Modifier.size(16.dp), tint = p.muted)
                             Spacer(Modifier.width(Space.sm))
                             Text("Offline. Showing the mail kept on this phone.", style = MaterialTheme.typography.bodySmall, color = p.muted)
                         }
@@ -800,7 +800,7 @@ class ListSync(val status: SyncStatus, val refreshing: Boolean, val onRefresh: (
 @Composable
 private fun EmptyList(nothingHere: Boolean, title: String, emptyMailbox: Boolean, status: SyncStatus?) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Lucide.Inbox, null, Modifier.size(28.dp), tint = Palette.faint)
+        Icon(Ph.Inbox, null, Modifier.size(28.dp), tint = Palette.faint)
         Spacer(Modifier.height(Space.md))
         if (emptyMailbox && nothingHere) {
             Text(if (status == SyncStatus.SYNCING) "Getting your mail" else "No mail yet", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
@@ -844,7 +844,7 @@ private fun MessageRow(m: Message, selected: Boolean, onClick: () -> Unit) {
                              }, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
                              color = if (m.unread) p.text else p.body,
                              fontWeight = if (m.unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (m.starred) { Spacer(Modifier.width(Space.xs)); Icon(Lucide.StarFilled, "Starred", Modifier.size(13.dp), tint = Favorite) }
+                        if (m.starred) { Spacer(Modifier.width(Space.xs)); Icon(Ph.StarFilled, "Starred", Modifier.size(13.dp), tint = Favorite) }
                     }
                     Spacer(Modifier.width(Space.sm))
                     if (m.unread) { Box(Modifier.size(7.dp).clip(CircleShape).background(p.seal)); Spacer(Modifier.width(7.dp)) }
@@ -857,7 +857,7 @@ private fun MessageRow(m: Message, selected: Boolean, onClick: () -> Unit) {
                      }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 if (m.attachments.isNotEmpty() && (!m.remote || m.bodyLoaded)) {
                     Row(Modifier.padding(top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Lucide.Paperclip, null, Modifier.size(13.dp), tint = p.muted)
+                        Icon(Ph.Paperclip, null, Modifier.size(13.dp), tint = p.muted)
                         Spacer(Modifier.width(Space.xs))
                         Text(if (m.attachments.size == 1) m.attachments[0].name else "${m.attachments.size} files",
                              style = MaterialTheme.typography.bodySmall, color = p.muted)
@@ -901,7 +901,7 @@ private fun EnvelopeHeader(m: Message, mine: List<String>, outgoing: Boolean, e2
             verticalAlignment = Alignment.Bottom,
         ) {
             Box(Modifier.size(20.dp).clip(CircleShape).background(if (e2e) p.seal else p.muted), contentAlignment = Alignment.Center) {
-                Icon(if (e2e) Lucide.Lock else Lucide.Check, null, Modifier.size(11.dp), tint = p.background)
+                Icon(if (e2e) Ph.Lock else Ph.Check, null, Modifier.size(11.dp), tint = p.background)
             }
             Spacer(Modifier.width(10.dp))
             Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = p.muted)
@@ -945,26 +945,26 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.tourTarget("env")) { EnvelopeHeader(m, box.mine, outgoing, e2e) }
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconButton(onBack) { Icon(Lucide.ArrowLeft, "Back to the list", tint = p.text) }
+            if (onBack != null) IconButton(onBack) { Icon(Ph.ArrowLeft, "Back to the list", tint = p.text) }
             // The same choices per folder as the web's reader
             when (m.folder) {
-                "spam" -> ToolPill(Lucide.Inbox, "Not spam") { actions.toFolder(m, Folder.INBOX) }
-                "archive" -> ToolPill(Lucide.Inbox, "Move to inbox") { actions.toFolder(m, Folder.INBOX) }
+                "spam" -> ToolPill(Ph.Inbox, "Not spam") { actions.toFolder(m, Folder.INBOX) }
+                "archive" -> ToolPill(Ph.Inbox, "Move to inbox") { actions.toFolder(m, Folder.INBOX) }
                 "trash" -> {
-                    ToolPill(Lucide.RotateCcw, "Restore") { actions.toFolder(m, if (m.kind == "sent") Folder.SENT else Folder.INBOX) }
+                    ToolPill(Ph.RotateCcw, "Restore") { actions.toFolder(m, if (m.kind == "sent") Folder.SENT else Folder.INBOX) }
                     Spacer(Modifier.width(Space.sm))
-                    ToolPill(Lucide.Trash2, "Delete forever", danger = true) { actions.deleteForever(m) }
+                    ToolPill(Ph.Trash2, "Delete forever", danger = true) { actions.deleteForever(m) }
                 }
-                "drafts" -> ToolPill(Lucide.PenLine, "Edit draft") { if (!m.remote || m.bodyLoaded) actions.editDraft(m) }
+                "drafts" -> ToolPill(Ph.PenLine, "Edit draft") { if (!m.remote || m.bodyLoaded) actions.editDraft(m) }
             }
             Spacer(Modifier.weight(1f))
             if (m.folder == "inbox") {
-                ToolButton(Lucide.Archive, "Archive") { actions.archive(m) }
-                ToolButton(Lucide.OctagonAlert, "Spam") { actions.spam(m) }
+                ToolButton(Ph.Archive, "Archive") { actions.archive(m) }
+                ToolButton(Ph.OctagonAlert, "Spam") { actions.spam(m) }
             }
-            if (m.folder != "trash") ToolButton(Lucide.Trash2, "Delete") { actions.delete(m) }
-            if (m.folder != "drafts" && m.folder != "trash") ToolButton(Lucide.MailOpen, "Mark as unread") { actions.markUnread(m) }
-            ToolButton(if (m.starred) Lucide.StarFilled else Lucide.Star, if (m.starred) "Remove star" else "Star", tint = if (m.starred) Favorite else null) { actions.star(m) }
+            if (m.folder != "trash") ToolButton(Ph.Trash2, "Delete") { actions.delete(m) }
+            if (m.folder != "drafts" && m.folder != "trash") ToolButton(Ph.MailOpen, "Mark as unread") { actions.markUnread(m) }
+            ToolButton(if (m.starred) Ph.StarFilled else Ph.Star, if (m.starred) "Remove star" else "Star", tint = if (m.starred) Favorite else null) { actions.star(m) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.xl).padding(bottom = 120.dp).widthIn(max = 720.dp)) {
             Text(m.subject, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = Space.sm).semantics { heading() })
@@ -976,7 +976,7 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                     Spacer(Modifier.width(Space.sm))
                     Text(section.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.width(Space.xs))
-                    Icon(Lucide.ChevronDown, null, Modifier.size(16.dp), tint = p.muted)
+                    Icon(Ph.ChevronDown, null, Modifier.size(16.dp), tint = p.muted)
                 }
             }
             Row(Modifier.padding(top = Space.xl)) {
@@ -997,7 +997,7 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                 m.remote && !m.bodyLoaded -> Column(Modifier.padding(top = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                     for (para in m.body) Text(para, style = MaterialTheme.typography.bodyLarge, color = p.muted)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (notDownloaded) Icon(Lucide.CloudOff, null, Modifier.size(14.dp), tint = p.muted)
+                        if (notDownloaded) Icon(Ph.CloudOff, null, Modifier.size(14.dp), tint = p.muted)
                         else CircularProgressIndicator(Modifier.size(14.dp), color = p.muted, strokeWidth = 2.dp)
                         Spacer(Modifier.width(Space.sm))
                         Text(if (notDownloaded) "Not on this phone yet. It opens when you're back online." else "Decrypting on this phone…",
@@ -1018,14 +1018,14 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
                                 .then(if (canSave) Modifier.clickable(role = Role.Button, onClickLabel = "Save ${a.name}") { actions.saveFile(m, a) } else Modifier)
                                 .padding(Space.md).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(36.dp).clip(RoundedCornerShape(Radius.small)).background(p.raised), contentAlignment = Alignment.Center) {
-                                Icon(Lucide.FileText, null, Modifier.size(18.dp), tint = p.muted)
+                                Icon(Ph.FileText, null, Modifier.size(18.dp), tint = p.muted)
                             }
                             Spacer(Modifier.width(Space.md))
                             Column(Modifier.weight(1f)) {
                                 Text(a.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(if (canSave) "${a.size} · decrypted on this phone" else "${a.size} · encrypted", style = MaterialTheme.typography.bodySmall, color = p.muted)
                             }
-                            if (canSave) Icon(Lucide.Download, null, Modifier.size(18.dp), tint = p.muted)
+                            if (canSave) Icon(Ph.Download, null, Modifier.size(18.dp), tint = p.muted)
                         }
                     }
                 }
@@ -1033,10 +1033,10 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
             if (m.folder == "inbox" && section != null) Box(Modifier.tourTarget("why")) { WhyHere(section, placed) { moving = true } }
             if (m.folder == "inbox" || m.folder == "archive" || m.folder == "sent") FlowRow(Modifier.padding(top = Space.xl),
                     horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                PrimaryButton(if (m.folder == "sent") "Write again" else "Reply", Lucide.Reply, { actions.reply(m) })
+                PrimaryButton(if (m.folder == "sent") "Write again" else "Reply", Ph.Reply, { actions.reply(m) })
                 val others = (m.to + m.cc).count { p -> box.mine.none { it.equals(p.email, true) } }
-                if (m.folder != "sent" && others > 0) SecondaryButton("Reply all", Lucide.ReplyAll, { actions.replyAll(m) })
-                if (!m.remote || m.bodyLoaded) SecondaryButton("Forward", Lucide.Forward, { actions.forward(m) })
+                if (m.folder != "sent" && others > 0) SecondaryButton("Reply all", Ph.ReplyAll, { actions.replyAll(m) })
+                if (!m.remote || m.bodyLoaded) SecondaryButton("Forward", Ph.Forward, { actions.forward(m) })
             }
         }
     }
@@ -1059,7 +1059,7 @@ private fun SenderNotes(m: Message) {
     val p = Palette
     val domain = m.from.email.substringAfter('@')
     m.bounce?.let { b ->
-        Note(Lucide.Undo2, danger = false, buildAnnotatedString {
+        Note(Ph.Undo2, danger = false, buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(if (b.permanent) "Not delivered" else "Delivery delayed") }
             if (b.recipients.isNotEmpty()) append(" to ${b.recipients.joinToString()}")
             if (b.status != null) withStyle(SpanStyle(color = p.muted)) { append(" · code ${b.status}") }
@@ -1067,15 +1067,15 @@ private fun SenderNotes(m: Message) {
     }
     val a = m.auth ?: return
     when {
-        a.spoofedVaultSpec -> Note(Lucide.ShieldAlert, danger = true, buildAnnotatedString {
+        a.spoofedVaultSpec -> Note(Ph.ShieldAlert, danger = true, buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Fake sender. ") }
             append("This claims to be from a VaultSpec address but came from outside VaultSpec. Don't reply or click its links.")
         })
-        a.dmarc == "fail" -> Note(Lucide.ShieldAlert, danger = true, buildAnnotatedString {
+        a.dmarc == "fail" -> Note(Ph.ShieldAlert, danger = true, buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Sender not confirmed. ") }
             append("$domain says this message didn't come from them.")
         })
-        a.spf == "fail" && a.dkim != "pass" -> Note(Lucide.ShieldAlert, danger = false,
+        a.spf == "fail" && a.dkim != "pass" -> Note(Ph.ShieldAlert, danger = false,
             AnnotatedString("We couldn't confirm this came from $domain. Be careful with links and attachments."))
     }
 }
@@ -1147,7 +1147,7 @@ private fun MoveSheet(box: MailboxState, m: Message, current: String, onPick: (S
                 SectionMark(s, 20.dp)
                 Spacer(Modifier.width(Space.md))
                 Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
-                if (on) Icon(Lucide.Check, "Current section", Modifier.size(18.dp), tint = p.text)
+                if (on) Icon(Ph.Check, "Current section", Modifier.size(18.dp), tint = p.text)
             }
         }
         HorizontalDivider(Modifier.padding(vertical = Space.sm), color = p.outline)
@@ -1166,7 +1166,7 @@ private fun MoveSheet(box: MailboxState, m: Message, current: String, onPick: (S
 @Composable
 private fun ReaderEmpty() {
     Column(Modifier.fillMaxSize().padding(Space.xxl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(Lucide.MailOpen, null, Modifier.size(28.dp), tint = Palette.muted)
+        Icon(Ph.MailOpen, null, Modifier.size(28.dp), tint = Palette.muted)
         Spacer(Modifier.height(Space.md))
         Text("Pick a message to read", style = MaterialTheme.typography.titleMedium)
         Text("Your mail is sorted into sections on this device after it's decrypted, so the server never learns what's in Work or Transactional.",
@@ -1182,7 +1182,7 @@ private fun ReaderEmpty() {
 /** A section's icon in its own ink. Always shown beside the section's name, so screen readers skip it. */
 @Composable
 fun SectionMark(section: Section, size: androidx.compose.ui.unit.Dp = 18.dp) =
-    Icon(Lucide.section(Sorter.iconOf(section)), null, Modifier.size(size), tint = section.ink())
+    Icon(Ph.section(Sorter.iconOf(section)), null, Modifier.size(size), tint = section.ink())
 
 @Composable
 fun Avatar(name: String, email: String, size: androidx.compose.ui.unit.Dp) {
@@ -1253,14 +1253,14 @@ private fun SearchField(value: String, onChange: (String) -> Unit, placeholder: 
     val p = Palette
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Pill).background(p.surface).border(1.dp, p.outline, Pill).padding(horizontal = Space.lg),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(Lucide.Search, null, Modifier.size(18.dp), tint = p.muted)
+        Icon(Ph.Search, null, Modifier.size(18.dp), tint = p.muted)
         Spacer(Modifier.width(Space.md))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = p.faint)
             BasicTextField(value, onChange, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text),
                            cursorBrush = SolidColor(p.accentText), modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder })
         }
-        if (value.isNotEmpty()) IconButton({ onChange("") }) { Icon(Lucide.X, "Clear search", Modifier.size(16.dp), tint = p.muted) }
+        if (value.isNotEmpty()) IconButton({ onChange("") }) { Icon(Ph.X, "Clear search", Modifier.size(16.dp), tint = p.muted) }
     }
 }
 
