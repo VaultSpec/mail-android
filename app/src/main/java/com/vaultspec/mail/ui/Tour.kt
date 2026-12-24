@@ -131,7 +131,10 @@ fun TourOverlay(steps: List<TourStep>, targets: TourTargets, onDone: () -> Unit)
 
     fun onScreen(r: Rect) = r.width > 1f && r.height > 1f && r.right > origin.x && r.bottom > origin.y &&
         r.left < origin.x + area.width && r.top < origin.y + area.height
-    fun place(r: Rect) = Rect(r.left - origin.x - pad, r.top - origin.y - pad, r.right - origin.x + pad, r.bottom - origin.y + pad)
+    // Kept inside the screen, so the ring around a part at the edge shows whole
+    val edge = with(density) { 4.dp.toPx() }
+    fun place(r: Rect) = Rect(maxOf(edge, r.left - origin.x - pad), maxOf(edge, r.top - origin.y - pad),
+                              minOf(area.width - edge, r.right - origin.x + pad), minOf(area.height - edge, r.bottom - origin.y + pad))
 
     BackHandler { done() }
 
@@ -176,10 +179,11 @@ fun TourOverlay(steps: List<TourStep>, targets: TourTargets, onDone: () -> Unit)
             .drawBehind {
                 drawRect(Color(0xFF0A101E).copy(alpha = 0.56f))
                 if (hole != null && r - l > 1f) {
-                    val radius = CornerRadius(8.dp.toPx())
-                    drawRoundRect(Color.Black, Offset(l, t), Size(r - l, b - t), radius, blendMode = BlendMode.Clear)
-                    drawRoundRect(paper, Offset(l - 1.dp.toPx(), t - 1.dp.toPx()), Size(r - l + 2.dp.toPx(), b - t + 2.dp.toPx()), radius, style = Stroke(2.dp.toPx()))
-                    drawRoundRect(ring, Offset(l - 3.dp.toPx(), t - 3.dp.toPx()), Size(r - l + 6.dp.toPx(), b - t + 6.dp.toPx()), radius, style = Stroke(2.dp.toPx()))
+                    // The same corners as the cards it lifts out, growing with each ring around it
+                    val corner = Radius.medium.toPx()
+                    drawRoundRect(Color.Black, Offset(l, t), Size(r - l, b - t), CornerRadius(corner), blendMode = BlendMode.Clear)
+                    drawRoundRect(paper, Offset(l - 1.dp.toPx(), t - 1.dp.toPx()), Size(r - l + 2.dp.toPx(), b - t + 2.dp.toPx()), CornerRadius(corner + 1.dp.toPx()), style = Stroke(2.dp.toPx()))
+                    drawRoundRect(ring, Offset(l - 3.dp.toPx(), t - 3.dp.toPx()), Size(r - l + 6.dp.toPx(), b - t + 6.dp.toPx()), CornerRadius(corner + 3.dp.toPx()), style = Stroke(2.dp.toPx()))
                 }
             },
     ) {
@@ -205,7 +209,7 @@ fun TourOverlay(steps: List<TourStep>, targets: TourTargets, onDone: () -> Unit)
                     else -> x to area.height - cardHeight - margin * 2
                 }
             }
-        val shape = RoundedCornerShape(Radius.medium)
+        val shape = RoundedCornerShape(Radius.large)
         Column(
             Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.width(cardW)
                 .graphicsLayer { alpha = cardAlpha }
@@ -226,11 +230,10 @@ fun TourOverlay(steps: List<TourStep>, targets: TourTargets, onDone: () -> Unit)
                     Row(Modifier.padding(top = Space.lg, bottom = Space.lg).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (n in steps.indices) Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (n <= i) p.text else p.raised))
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (i > 0) SecondaryButton("Back", Ph.ArrowLeft, { dir = -1; i -= 1 })
-                        else SecondaryButton("Skip", null, done)
-                        Spacer(Modifier.weight(1f))
-                        PrimaryButton(if (last) "Done" else if (i == 0) "Show me" else "Next", null, { dir = 1; if (last) done() else i += 1 })
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        if (i > 0) SecondaryButton("Back", Ph.ArrowLeft, { dir = -1; i -= 1 }, Modifier.weight(1f))
+                        else SecondaryButton("Skip", null, done, Modifier.weight(1f))
+                        PrimaryButton(if (last) "Done" else if (i == 0) "Show me" else "Next", null, { dir = 1; if (last) done() else i += 1 }, Modifier.weight(1f))
                     }
                 }
             }
