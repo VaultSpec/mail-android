@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -78,16 +79,23 @@ import kotlin.math.roundToInt
  */
 class TourStep(val title: String, val text: String, val target: ((Map<String, Rect>) -> Rect?)? = null, val before: () -> Unit = {})
 
-/** Where the parts the tour points at are on screen, in root coordinates. */
-class TourTargets { val rects = mutableStateMapOf<String, Rect>() }
+/** Where the parts the tour points at are on screen, in root coordinates. [reveal] scrolls one into view. */
+class TourTargets {
+    val rects = mutableStateMapOf<String, Rect>()
+    var reveal by mutableStateOf<String?>(null)
+}
 
 val LocalTour = staticCompositionLocalOf<TourTargets?> { null }
 
-/** Marks a part of the app the tour can point at. */
+/** Marks a part of the app the tour can point at; scrolled into view when the tour asks for it (Settings, low in the drawer). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Modifier.tourTarget(key: String): Modifier = composed {
     val targets = LocalTour.current ?: return@composed Modifier
+    val requester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     DisposableEffect(targets, key) { onDispose { targets.rects.remove(key) } }
-    Modifier.onGloballyPositioned { targets.rects[key] = it.boundsInRoot() }
+    val wanted = targets.reveal == key
+    LaunchedEffect(wanted) { if (wanted) { delay(250); requester.bringIntoView() } }
+    Modifier.bringIntoViewRequester(requester).onGloballyPositioned { targets.rects[key] = it.boundsInRoot() }
 }
 
 /** All the marked parts whose key starts with [prefix], as one outline. */
@@ -139,7 +147,7 @@ fun TourOverlay(steps: List<TourStep>, targets: TourTargets, onDone: () -> Unit)
         while (true) {
             val r = find(targets.rects)?.takeIf(::onScreen)
             if (r != null) { hole = place(r); ready = true; break }
-            if (System.currentTimeMillis() - started > 900) {
+            if (System.currentTimeMillis() - started > 1400) {
                 val next = i + dir
                 if (next in now.indices) i = next else done()
                 return@LaunchedEffect
@@ -164,8 +172,6 @@ fun TourOverlay(steps: List<TourStep>, targets: TourTargets, onDone: () -> Unit)
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .onGloballyPositioned { origin = it.positionInRoot(); area = Size(it.size.width.toFloat(), it.size.height.toFloat()) }
-            // The page underneath can't be touched while the tour is on
-            .pointerInput(Unit) { awaitEachGesture { while (true) { val e = awaitPointerEvent(); e.changes.forEach { it.consume() }; if (e.changes.none { it.pressed }) break } } }
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .drawBehind {
                 drawRect(Color(0xFF0A101E).copy(alpha = 0.56f))
@@ -177,6 +183,11 @@ fun TourOverlay(steps: List<TourStep>, targets: TourTargets, onDone: () -> Unit)
                 }
             },
     ) {
+        // The page underneath can't be touched while the tour is on. This sits under the card, not around it: a blocker
+        // around it would also swallow a finger's small movements on the card's buttons, which cancels their taps.
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitEachGesture { while (true) { val e = awaitPointerEvent(); e.changes.forEach { it.consume() }; if (e.changes.none { it.pressed }) break } }
+        })
         val step = steps[i]
         val last = i == steps.lastIndex
         val margin = with(density) { 16.dp.toPx() }
