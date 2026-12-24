@@ -218,7 +218,7 @@ fun TourOverlay(steps: List<TourStep>, targets: TourTargets, onDone: () -> Unit)
             Column(Modifier.padding(start = Space.lg, end = Space.sm, top = Space.sm, bottom = Space.lg)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${i + 1} of ${steps.size}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = p.muted)
-                    IconButton(done) { Icon(Lucide.X, "End the tour", Modifier.size(18.dp), tint = p.muted) }
+                    IconButton(done) { Icon(Ph.X, "End the tour", Modifier.size(18.dp), tint = p.muted) }
                 }
                 Column(Modifier.padding(end = Space.sm)) {
                     Text(step.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
@@ -227,7 +227,7 @@ fun TourOverlay(steps: List<TourStep>, targets: TourTargets, onDone: () -> Unit)
                         for (n in steps.indices) Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (n <= i) p.text else p.raised))
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (i > 0) SecondaryButton("Back", Lucide.ArrowLeft, { dir = -1; i -= 1 })
+                        if (i > 0) SecondaryButton("Back", Ph.ArrowLeft, { dir = -1; i -= 1 })
                         else SecondaryButton("Skip", null, done)
                         Spacer(Modifier.weight(1f))
                         PrimaryButton(if (last) "Done" else if (i == 0) "Show me" else "Next", null, { dir = 1; if (last) done() else i += 1 })

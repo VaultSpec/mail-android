@@ -141,7 +141,7 @@ fun SettingsScreen(ops: AccountOps, tab: Int, onTab: (Int) -> Unit, onMenu: (() 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.lg, end = Space.lg, top = Space.sm, bottom = 64.dp)) {
         Column(Modifier.widthIn(max = 720.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 56.dp)) {
-                if (onMenu != null) IconButton(onMenu, Modifier.offset(x = (-12).dp)) { Icon(Lucide.Menu, "Sections and folders", tint = p.text) }
+                if (onMenu != null) IconButton(onMenu, Modifier.offset(x = (-12).dp)) { Icon(Ph.Menu, "Sections and folders", tint = p.text) }
                 Text("Settings", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                 if (ops.sample) Tag("Sample account")
             }
@@ -266,13 +266,13 @@ private fun AccountTab(a: AccountInfo, ops: AccountOps, setAccount: (AccountInfo
         try { block() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; error = said(e) } finally { busy = false }
     }
 
-    Group("Account", Lucide.User) {
+    Group("Account", Ph.User) {
         Line("Username", "Chosen once; it can't be changed or used by anyone else.", first = true) { Text(a.username ?: "Not chosen yet", style = MaterialTheme.typography.bodyMedium) }
         Line("Main address", "Mail you write is sent from it unless you pick another. Change it in Addresses.") {
             Text(a.addresses.firstOrNull { it.main }?.address ?: "—", style = MaterialTheme.typography.bodyMedium)
         }
     }
-    Group("Getting back in", Lucide.KeyRound) {
+    Group("Getting back in", Ph.KeyRound) {
         Line("Recovery key", "Shown once when you made your account. With it you can choose a new password if you forget yours; VaultSpec never sees it.", first = true)
         val rec = a.recoveryEmail
         Line("Recovery email", rec?.let { "${it.first} · ${if (it.second) "confirmed" else "not confirmed yet"}" }
@@ -326,7 +326,7 @@ private fun AddressesTab(a: AccountInfo, ops: AccountOps, setAddresses: (List<St
         try { setAddresses(call()); notify(done) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; error = said(e) } finally { busy = false }
     }
 
-    Group("Your addresses", Lucide.AtSign) {
+    Group("Your addresses", Ph.AtSign) {
         for ((i, x) in sorted.withIndex()) {
             Line(x.address, when {
                      x.main -> "Main address"
@@ -348,7 +348,7 @@ private fun AddressesTab(a: AccountInfo, ops: AccountOps, setAddresses: (List<St
         HorizontalDivider(color = p.outline)
         AddAlias(ops, used) { list, address -> setAddresses(list); notify("$address is ready") }
     }
-    Note(Lucide.ShieldCheck, "Each address gets its own post-quantum keys, made on this phone the moment it's added. Mail to an address is accepted once its keys exist.")
+    Note(Ph.ShieldCheck, "Each address gets its own post-quantum keys, made on this phone the moment it's added. Mail to an address is accepted once its keys exist.")
 }
 
 @Composable
@@ -413,7 +413,7 @@ private fun AddAlias(ops: AccountOps, used: Int, onAdded: (List<StoredAddress>, 
 
 @Composable
 private fun Domains() {
-    Group("Your own domain", Lucide.Globe) {
+    Group("Your own domain", Ph.Globe) {
         Line("Mail at a domain you own, like you@yourname.com",
              "Comes with paid and Business plans. You add the domain here, copy a few DNS records to where it's registered, and VaultSpec checks each one before any mail is accepted.",
              first = true) { Tag("Paid plans") }
@@ -427,7 +427,7 @@ private fun AppearanceTab(onTour: () -> Unit) {
     val p = Palette
     val context = LocalContext.current
     val mode = Appearance.mode(context).value
-    Group("Appearance", Lucide.Sun) {
+    Group("Appearance", Ph.Sun) {
         for ((i, choice) in listOf(Triple(Appearance.SYSTEM, "Same as Android", "Light by day, dark at night, as your phone is set"),
                                    Triple(Appearance.LIGHT, "Light", "Paper and navy ink"),
                                    Triple(Appearance.DARK, "Dark", "Navy paper, for low light")).withIndex()) {
@@ -448,7 +448,7 @@ private fun AppearanceTab(onTour: () -> Unit) {
             }
         }
     }
-    Group("Getting around", Lucide.Compass) {
+    Group("Getting around", Ph.Compass) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTour).semantics(mergeDescendants = true) {}
                 .padding(horizontal = Space.lg, vertical = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -474,7 +474,7 @@ private fun SecurityTab(a: AccountInfo, ops: AccountOps, notify: (String) -> Uni
     val short = next.isNotEmpty() && next.length < 10
     val mismatch = again.isNotEmpty() && again != next
 
-    Group("Password", Lucide.LockKeyhole) {
+    Group("Password", Ph.LockKeyhole) {
         Line("Change your password", "Your mail and keys stay as they are. Every other device is signed out and needs the new password.", first = true,
              trailing = if (!open) ({ SmallButton("Change") { open = true } }) else null) {
             if (open) {
@@ -501,7 +501,7 @@ private fun SecurityTab(a: AccountInfo, ops: AccountOps, notify: (String) -> Uni
             }
         }
     }
-    Group("Two-step sign-in", Lucide.ShieldCheck) {
+    Group("Two-step sign-in", Ph.ShieldCheck) {
         Line(if (a.twoFactor) "On" else "Off",
              if (a.twoFactor) "Signing in asks for a code from your authenticator app."
              else "Turn it on in VaultSpec Pass or Authenticator: signing in will then also ask for a code from your phone.",

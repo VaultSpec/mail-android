@@ -151,21 +151,21 @@ fun ComposeScreen(
         Column(Modifier.fillMaxSize().widthIn(max = 760.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ close() }, enabled = !sending, modifier = Modifier.semantics { contentDescription = "Save draft and close" }) {
-                    Icon(Lucide.ArrowLeft, null, tint = p.text)
+                    Icon(Ph.ArrowLeft, null, tint = p.text)
                 }
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
                 IconButton({ pick.launch(arrayOf("*/*")) }, enabled = !sending, modifier = Modifier.semantics { contentDescription = "Attach files" }) {
-                    Icon(Lucide.Paperclip, null, Modifier.size(20.dp), tint = p.muted)
+                    Icon(Ph.Paperclip, null, Modifier.size(20.dp), tint = p.muted)
                 }
                 IconButton(onDiscard, enabled = !sending, modifier = Modifier.semantics { contentDescription = "Discard" }) {
-                    Icon(Lucide.Trash2, null, Modifier.size(20.dp), tint = p.muted)
+                    Icon(Ph.Trash2, null, Modifier.size(20.dp), tint = p.muted)
                 }
                 Spacer(Modifier.width(Space.xs))
                 if (sending) Row(Modifier.heightIn(min = 44.dp).padding(horizontal = Space.lg), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = p.accentText, strokeWidth = 2.dp)
                     Spacer(Modifier.width(Space.sm))
                     Text("Sending", style = MaterialTheme.typography.labelLarge, color = p.muted)
-                } else PrimaryButton("Send", Lucide.Send, {
+                } else PrimaryButton("Send", Ph.Send, {
                     typingTo = add(typingTo, to); typingCc = add(typingCc, cc)
                     if (to.isEmpty() && cc.isEmpty()) { bad = bad ?: ""; return@PrimaryButton }
                     sending = true
@@ -217,7 +217,7 @@ fun ComposeScreen(
             // What happens to it, said plainly before it's sent (the web's wording)
             Row(Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.md), verticalAlignment = Alignment.CenterVertically) {
                 val e2e = all.isNotEmpty() && outside.isEmpty()
-                if (e2e) { Icon(Lucide.Lock, null, Modifier.size(13.dp), tint = p.success); Spacer(Modifier.width(6.dp)) }
+                if (e2e) { Icon(Ph.Lock, null, Modifier.size(13.dp), tint = p.success); Spacer(Modifier.width(6.dp)) }
                 Text(when {
                     all.isEmpty() -> "Mail to VaultSpec addresses is end-to-end encrypted."
                     e2e -> "End-to-end encrypted with post-quantum keys"
@@ -281,12 +281,12 @@ private fun RecipientRow(label: String, list: MutableList<Person>, typing: Strin
                 Row(Modifier.widthIn(max = 232.dp).heightIn(min = 32.dp).clip(Pill).background(if (e2e) p.success.copy(alpha = 0.12f) else p.raised)
                         .border(1.dp, if (e2e) p.success.copy(alpha = 0.35f) else p.outline, Pill).padding(start = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (e2e) { Icon(Lucide.Lock, null, Modifier.size(12.dp), tint = p.success); Spacer(Modifier.width(4.dp)) }
+                    if (e2e) { Icon(Ph.Lock, null, Modifier.size(12.dp), tint = p.success); Spacer(Modifier.width(4.dp)) }
                     Text(person.email, style = MaterialTheme.typography.bodySmall, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                          modifier = Modifier.weight(1f, fill = false).semantics { contentDescription = if (e2e) "${person.email}, VaultSpec address: end-to-end encrypted" else "${person.email}, outside VaultSpec: sent over TLS" })
                     Box(Modifier.size(32.dp).clip(Pill).clickable(role = Role.Button, onClickLabel = "Remove ${person.email}") { list.remove(person) },
                         contentAlignment = Alignment.Center) {
-                        Icon(Lucide.X, "Remove ${person.email}", Modifier.size(13.dp), tint = p.muted)
+                        Icon(Ph.X, "Remove ${person.email}", Modifier.size(13.dp), tint = p.muted)
                     }
                 }
             }
@@ -310,11 +310,11 @@ private fun FromRow(from: String, addresses: List<String>, onPick: (String) -> U
                 .semantics { contentDescription = "From $from" }.padding(horizontal = Space.xl), verticalAlignment = Alignment.CenterVertically) {
             Text("From", style = MaterialTheme.typography.bodyMedium, color = p.muted, modifier = Modifier.width(64.dp))
             Text(from, style = MaterialTheme.typography.bodyLarge, color = p.text, modifier = Modifier.weight(1f))
-            Icon(Lucide.ChevronDown, null, Modifier.size(16.dp), tint = p.muted)
+            Icon(Ph.ChevronDown, null, Modifier.size(16.dp), tint = p.muted)
         }
         DropdownMenu(open, { open = false }, containerColor = p.raised) {
             for (a in addresses) DropdownMenuItem(text = { Text(a) }, onClick = { onPick(a); open = false },
-                trailingIcon = if (a == from) ({ Icon(Lucide.Check, null, Modifier.size(16.dp), tint = p.accentText) }) else null)
+                trailingIcon = if (a == from) ({ Icon(Ph.Check, null, Modifier.size(16.dp), tint = p.accentText) }) else null)
         }
     }
 }
@@ -324,14 +324,14 @@ private fun FileChip(f: VSM.OutFile, onRemove: () -> Unit) {
     val p = Palette
     Row(Modifier.heightIn(min = 40.dp).clip(Pill).background(p.raised).border(1.dp, p.outline, Pill).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(Lucide.Paperclip, null, Modifier.size(14.dp), tint = p.muted)
+        Icon(Ph.Paperclip, null, Modifier.size(14.dp), tint = p.muted)
         Spacer(Modifier.width(6.dp))
         Text(f.name, style = MaterialTheme.typography.bodySmall, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
              modifier = Modifier.widthIn(max = 200.dp))
         Spacer(Modifier.width(6.dp))
         Text(MimeReader.size(f.data.size), style = MaterialTheme.typography.bodySmall, color = p.muted)
         Box(Modifier.size(40.dp).clip(Pill).clickable(role = Role.Button, onClickLabel = "Remove ${f.name}", onClick = onRemove), contentAlignment = Alignment.Center) {
-            Icon(Lucide.X, "Remove ${f.name}", Modifier.size(13.dp), tint = p.muted)
+            Icon(Ph.X, "Remove ${f.name}", Modifier.size(13.dp), tint = p.muted)
         }
     }
 }

@@ -55,7 +55,7 @@ fun HtmlBody(messageId: String, html: String, sender: String) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.small)).background(p.surface)
                     .border(1.dp, p.outline, RoundedCornerShape(Radius.small)).padding(start = 14.dp, end = Space.xs, top = Space.xs, bottom = Space.xs),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(Lucide.Picture, null, Modifier.size(16.dp), tint = p.muted)
+                Icon(Ph.Picture, null, Modifier.size(16.dp), tint = p.muted)
                 Spacer(Modifier.width(10.dp))
                 Text("Images aren't loaded, so the sender can't tell when you open this.", style = MaterialTheme.typography.bodySmall,
                      color = p.body, modifier = Modifier.weight(1f))

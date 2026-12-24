@@ -92,7 +92,7 @@ fun SortingScreen(box: MailboxState, tab: Int, onTab: (Int) -> Unit, onMenu: (()
         item {
             Column(Modifier.widthIn(max = 720.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 56.dp)) {
-                    if (onMenu != null) IconButton(onMenu, Modifier.offset(x = (-12).dp)) { Icon(Lucide.Menu, "Sections and folders", tint = p.text) }
+                    if (onMenu != null) IconButton(onMenu, Modifier.offset(x = (-12).dp)) { Icon(Ph.Menu, "Sections and folders", tint = p.text) }
                     Text("Sorting", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                 }
                 Text(if (box.live) "VaultSpec Mail sorts your inbox on this phone, after each message is decrypted. Your sections and rules are encrypted and synced to your other devices, so the server never learns them."
@@ -140,7 +140,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.rules(box: MailboxSta
                 if (i < ALWAYS_ON.lastIndex) Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = 1.dp).background(Palette.outline))
             }
         }
-        Note(Lucide.Info, "Spam is checked by the server when mail arrives, before it's encrypted, using the sender's SPF, DKIM and DMARC results and a spam score. Sections never leave your devices.")
+        Note(Ph.Info, "Spam is checked by the server when mail arrives, before it's encrypted, using the sender's SPF, DKIM and DMARC results and a spam score. Sections never leave your devices.")
     }
 }
 
@@ -156,13 +156,13 @@ private fun RuleCard(box: MailboxState, r: Rule, first: Boolean, last: Boolean) 
                    Modifier.semantics { contentDescription = "Rule on: $text" }, colors = switchColors())
         }
         Row(Modifier.padding(top = Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Lucide.ArrowRight, null, Modifier.size(15.dp), tint = p.faint)
+            Icon(Ph.ArrowRight, null, Modifier.size(15.dp), tint = p.faint)
             Spacer(Modifier.width(Space.sm))
             SectionPicker(box, r.sectionId, "Goes to section") { id -> box.updateRule(r.id) { it.copy(sectionId = id) } }
             Spacer(Modifier.weight(1f))
-            SmallIcon(Lucide.ArrowUp, "Move up: $text", enabled = !first) { box.reorderRule(r.id, -1) }
-            SmallIcon(Lucide.ArrowDown, "Move down: $text", enabled = !last) { box.reorderRule(r.id, 1) }
-            Box(Modifier.offset(x = 12.dp)) { SmallIcon(Lucide.Trash2, "Delete rule: $text") { box.deleteRule(r.id) } }
+            SmallIcon(Ph.ArrowUp, "Move up: $text", enabled = !first) { box.reorderRule(r.id, -1) }
+            SmallIcon(Ph.ArrowDown, "Move down: $text", enabled = !last) { box.reorderRule(r.id, 1) }
+            Box(Modifier.offset(x = 12.dp)) { SmallIcon(Ph.Trash2, "Delete rule: $text") { box.deleteRule(r.id) } }
         }
     }
 }
@@ -191,7 +191,7 @@ private fun AddRule(box: MailboxState) {
             Spacer(Modifier.width(Space.sm))
             SectionPicker(box, sectionId, "Put it in") { sectionId = it }
             Spacer(Modifier.weight(1f))
-            PrimaryButton("Add rule", Lucide.Plus, ::add, enabled = valid)
+            PrimaryButton("Add rule", Ph.Plus, ::add, enabled = valid)
         }
     }
 }
@@ -217,7 +217,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sections(box: Mailbox
                 }
             }
         }
-        Note(Lucide.Info, "Hidden sections still sort mail; you can show them again here. Deleting a section you made sends its mail back through the rules, and removes rules that pointed at it.")
+        Note(Ph.Info, "Hidden sections still sort mail; you can show them again here. Deleting a section you made sends its mail back through the rules, and removes rules that pointed at it.")
     }
 }
 
@@ -241,14 +241,14 @@ private fun SectionCard(box: MailboxState, s: Section, count: Int, first: Boolea
             }
         }
         Row(Modifier.padding(top = Space.xs).offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
-            SmallIcon(Lucide.Pencil, "Edit ${s.name}") { editing = !editing }
-            SmallIcon(if (s.hidden) Lucide.EyeOff else Lucide.Eye, if (s.hidden) "Show ${s.name}" else "Hide ${s.name}", enabled = s.id != "primary") {
+            SmallIcon(Ph.Pencil, "Edit ${s.name}") { editing = !editing }
+            SmallIcon(if (s.hidden) Ph.EyeOff else Ph.Eye, if (s.hidden) "Show ${s.name}" else "Hide ${s.name}", enabled = s.id != "primary") {
                 box.updateSection(s.id) { it.copy(hidden = !it.hidden) }
             }
-            SmallIcon(Lucide.ArrowUp, "Move ${s.name} up", enabled = !first) { box.reorderSection(s.id, -1) }
-            SmallIcon(Lucide.ArrowDown, "Move ${s.name} down", enabled = !last) { box.reorderSection(s.id, 1) }
+            SmallIcon(Ph.ArrowUp, "Move ${s.name} up", enabled = !first) { box.reorderSection(s.id, -1) }
+            SmallIcon(Ph.ArrowDown, "Move ${s.name} down", enabled = !last) { box.reorderSection(s.id, 1) }
             Spacer(Modifier.weight(1f))
-            if (!s.builtin) Box(Modifier.offset(x = 24.dp)) { SmallIcon(Lucide.Trash2, "Delete ${s.name}") { confirming = true } }
+            if (!s.builtin) Box(Modifier.offset(x = 24.dp)) { SmallIcon(Ph.Trash2, "Delete ${s.name}") { confirming = true } }
         }
         if (editing) {
             Box(Modifier.padding(top = Space.md).fillMaxWidth().heightIn(min = 1.dp).background(p.outline))
@@ -291,7 +291,7 @@ private fun SectionForm(initial: Section, submit: String, onCancel: (() -> Unit)
                     .border(1.dp, if (on) p.strong else p.outline, RoundedCornerShape(Radius.small))
                     .clickable(role = Role.RadioButton, onClickLabel = ICON_LABEL[i]) { icon = i }
                     .semantics { selected = on; contentDescription = ICON_LABEL[i] ?: i }, contentAlignment = Alignment.Center) {
-                Icon(Lucide.section(i), null, Modifier.size(19.dp), tint = if (on) ink else p.muted)
+                Icon(Ph.section(i), null, Modifier.size(19.dp), tint = if (on) ink else p.muted)
             }
         }
     }
@@ -308,7 +308,7 @@ private fun SectionForm(initial: Section, submit: String, onCancel: (() -> Unit)
     Row(Modifier.padding(top = Space.lg), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
         if (onCancel != null) { SecondaryButton("Cancel", null, onCancel); Spacer(Modifier.width(Space.sm)) }
-        PrimaryButton(submit, if (onCancel == null) Lucide.Plus else null, ::save, enabled = name.isNotBlank())
+        PrimaryButton(submit, if (onCancel == null) Ph.Plus else null, ::save, enabled = name.isNotBlank())
     }
 }
 
@@ -350,13 +350,13 @@ private fun SectionPicker(box: MailboxState, value: String, label: String, onPic
             if (current != null) { SectionMark(current, 15.dp); Spacer(Modifier.width(6.dp)) }
             Text(current?.name ?: "Pick a section", style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.width(Space.xs))
-            Icon(Lucide.ChevronDown, null, Modifier.size(15.dp), tint = p.muted)
+            Icon(Ph.ChevronDown, null, Modifier.size(15.dp), tint = p.muted)
         }
         DropdownMenu(open, { open = false }, containerColor = p.raised) {
             for (s in box.sections) DropdownMenuItem(
                 text = { Text(s.name, fontWeight = if (s.id == value) FontWeight.SemiBold else FontWeight.Normal) },
                 leadingIcon = { SectionMark(s, 18.dp) },
-                trailingIcon = if (s.id == value) ({ Icon(Lucide.Check, "Current", Modifier.size(16.dp), tint = p.text) }) else null,
+                trailingIcon = if (s.id == value) ({ Icon(Ph.Check, "Current", Modifier.size(16.dp), tint = p.text) }) else null,
                 onClick = { open = false; onPick(s.id) },
             )
         }
@@ -373,7 +373,7 @@ private fun Menu(value: String, label: String, options: List<String>, onPick: (I
                 .clickable(role = Role.DropdownList) { open = true }.semantics { contentDescription = "$label, $value" }.padding(horizontal = Space.lg),
             verticalAlignment = Alignment.CenterVertically) {
             Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Icon(Lucide.ChevronDown, null, Modifier.size(16.dp), tint = p.muted)
+            Icon(Ph.ChevronDown, null, Modifier.size(16.dp), tint = p.muted)
         }
         DropdownMenu(open, { open = false }, containerColor = p.raised) {
             options.forEachIndexed { i, o -> DropdownMenuItem(text = { Text(o) }, onClick = { open = false; onPick(i) }) }

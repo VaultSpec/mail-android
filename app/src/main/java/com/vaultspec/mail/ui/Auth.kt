@@ -261,10 +261,10 @@ private fun RecoveryKey(model: AccountModel, made: NewAccountResult) {
                  .semantics { contentDescription = "Recovery key: " + made.recoveryKey.toList().joinToString(" ") })
         Spacer(Modifier.height(Space.md))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            SecondaryButton(if (copied) "Copied" else "Copy", if (copied) Lucide.Check else Lucide.Copy, {
+            SecondaryButton(if (copied) "Copied" else "Copy", if (copied) Ph.Check else Ph.Copy, {
                 copySensitive(context, made.recoveryKey); copied = true
             }, Modifier.weight(1f))
-            SecondaryButton("Share", Lucide.Send, { shareKit(context, address, made.recoveryKey) }, Modifier.weight(1f))
+            SecondaryButton("Share", Ph.Send, { shareKit(context, address, made.recoveryKey) }, Modifier.weight(1f))
         }
         Spacer(Modifier.height(Space.lg))
         CheckRow(saved, { saved = it }, "I've saved my recovery key somewhere safe.")
@@ -281,13 +281,13 @@ private fun OfferBiometrics(model: AccountModel, screen: Screen.OfferBiometrics)
     AuthPage {
         Spacer(Modifier.height(Space.xl))
         Box(Modifier.size(64.dp).clip(RoundedCornerShape(Radius.large)).background(Palette.raised), contentAlignment = Alignment.Center) {
-            Icon(Lucide.Fingerprint, null, Modifier.size(30.dp), tint = Palette.text)
+            Icon(Ph.Fingerprint, null, Modifier.size(30.dp), tint = Palette.text)
         }
         Spacer(Modifier.height(Space.xl))
         Title("Open Mail with your fingerprint or face?",
               "Your Mail key is locked on this phone with a key kept in its secure hardware, which only your fingerprint or face can use. Without it, Mail asks for your password each time it opens.")
         ErrorText(error)
-        PrimaryButton("Use fingerprint or face", Lucide.Fingerprint, {
+        PrimaryButton("Use fingerprint or face", Ph.Fingerprint, {
             error = null
             runCatching { model.biometricEnrolCipher() }.onSuccess { cipher ->
                 authenticate(activity, cipher, "Turn on biometric unlock") { model.enableBiometrics(screen.live, it) }
@@ -314,7 +314,7 @@ private fun Locked(model: AccountModel, screen: Screen.Locked) {
     AuthPage {
         Spacer(Modifier.height(Space.lg))
         Box(Modifier.size(64.dp).clip(RoundedCornerShape(Radius.large)).background(Palette.raised), contentAlignment = Alignment.Center) {
-            Icon(Lucide.LockKeyhole, null, Modifier.size(28.dp), tint = Palette.text)
+            Icon(Ph.LockKeyhole, null, Modifier.size(28.dp), tint = Palette.text)
         }
         Spacer(Modifier.height(Space.xl))
         Title("Mail is locked", null)
@@ -325,7 +325,7 @@ private fun Locked(model: AccountModel, screen: Screen.Locked) {
         }, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
         Spacer(Modifier.height(Space.lg))
         if (screen.biometrics) {
-            PrimaryButton(if (work.busy) "Opening your mailbox…" else "Unlock with fingerprint or face", Lucide.Fingerprint,
+            PrimaryButton(if (work.busy) "Opening your mailbox…" else "Unlock with fingerprint or face", Ph.Fingerprint,
                           { if (!work.busy) biometric() }, Modifier.fillMaxWidth(), tall = true)
             Spacer(Modifier.height(Space.lg))
             Text("Or use your password", style = MaterialTheme.typography.labelMedium, color = Palette.muted)
@@ -388,7 +388,7 @@ private fun AuthPage(brand: Boolean = true, onBack: (() -> Unit)? = null, conten
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (onBack != null) {
                         IconButton(onBack, Modifier.padding(end = Space.xs).semantics { contentDescription = "Back" }) {
-                            Icon(Lucide.ArrowLeft, null, Modifier.size(20.dp), tint = Palette.text)
+                            Icon(Ph.ArrowLeft, null, Modifier.size(20.dp), tint = Palette.text)
                         }
                     }
                     MailLogo(30.dp)
@@ -454,7 +454,7 @@ internal fun Input(value: String, onChange: (String) -> Unit, placeholder: Strin
         }
         if (secret) {
             IconButton({ shown = !shown }) {
-                Icon(if (shown) Lucide.EyeOff else Lucide.Eye, if (shown) "Hide password" else "Show password", Modifier.size(18.dp), tint = p.muted)
+                Icon(if (shown) Ph.EyeOff else Ph.Eye, if (shown) "Hide password" else "Show password", Modifier.size(18.dp), tint = p.muted)
             }
         } else Spacer(Modifier.width(Space.lg))
     }
@@ -471,11 +471,11 @@ internal fun DomainPicker(domain: String, onPick: (String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically) {
             Text(domain, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.width(Space.xs))
-            Icon(Lucide.ChevronDown, null, Modifier.size(16.dp), tint = p.muted)
+            Icon(Ph.ChevronDown, null, Modifier.size(16.dp), tint = p.muted)
         }
         DropdownMenu(open, { open = false }, containerColor = p.raised) {
             for (d in AccountModel.DOMAINS) DropdownMenuItem(text = { Text(d) }, onClick = { onPick(d); open = false },
-                trailingIcon = if (d == domain) ({ Icon(Lucide.Check, null, Modifier.size(16.dp), tint = p.accentText) }) else null)
+                trailingIcon = if (d == domain) ({ Icon(Ph.Check, null, Modifier.size(16.dp), tint = p.accentText) }) else null)
         }
     }
 }
