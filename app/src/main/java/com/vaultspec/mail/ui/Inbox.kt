@@ -608,9 +608,9 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                          target = { it[if (wide) "compose.side" else "compose.list"] }, before = { if (!wide) openId = null }),
                 TourStep("Make it yours",
                          "Your addresses, password, recovery and theme live in Settings. You can replay this tour from there.",
-                         target = { it["settings"] }, before = { drawerOpen(true) }),
+                         target = { it["settings"] }, before = { drawerOpen(true); targets.reveal = "settings" }),
             )
-            TourOverlay(steps, targets) { vm.touring = false; drawerOpen(false); TourSeen.set(context, who) }
+            TourOverlay(steps, targets) { vm.touring = false; targets.reveal = null; drawerOpen(false); TourSeen.set(context, who) }
         }
     }
     }
