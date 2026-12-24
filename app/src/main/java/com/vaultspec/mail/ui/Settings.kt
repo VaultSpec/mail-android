@@ -131,7 +131,7 @@ private val TABS = listOf("Account", "Addresses", "Domains", "Appearance", "Secu
 
 /** Settings: the VaultSpec account (shared with Pass and Drive), addresses, domains, appearance and security, as on the web. */
 @Composable
-fun SettingsScreen(ops: AccountOps, tab: Int, onTab: (Int) -> Unit, onMenu: (() -> Unit)?, notify: (String) -> Unit) {
+fun SettingsScreen(ops: AccountOps, tab: Int, onTab: (Int) -> Unit, onMenu: (() -> Unit)?, notify: (String) -> Unit, onTour: () -> Unit = {}) {
     val p = Palette
     var account by remember(ops) { mutableStateOf<AccountInfo?>(null) }
     var error by remember(ops) { mutableStateOf<String?>(null) }
@@ -151,7 +151,7 @@ fun SettingsScreen(ops: AccountOps, tab: Int, onTab: (Int) -> Unit, onMenu: (() 
             val a = account
             when {
                 tab == 2 -> Domains()
-                tab == 3 -> AppearanceTab()
+                tab == 3 -> AppearanceTab(onTour)
                 a == null -> Text(error ?: "Loading your account…", style = MaterialTheme.typography.bodyMedium, color = if (error != null) p.danger else p.muted)
                 tab == 0 -> AccountTab(a, ops, { account = it }, notify)
                 tab == 1 -> AddressesTab(a, ops, { account = AccountInfo(a.username, it, a.recoveryEmail, a.twoFactor) }, notify)
@@ -422,7 +422,7 @@ private fun Domains() {
 // ─── Appearance ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun AppearanceTab() {
+private fun AppearanceTab(onTour: () -> Unit) {
     val p = Palette
     val context = LocalContext.current
     val mode = Appearance.mode(context).value
@@ -444,6 +444,16 @@ private fun AppearanceTab() {
                     contentAlignment = Alignment.Center) {
                     if (on) Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.text))
                 }
+            }
+        }
+    }
+    Group("Getting around", Lucide.Compass) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTour).semantics(mergeDescendants = true) {}
+                .padding(horizontal = Space.lg, vertical = Space.md), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Show the tour again", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text("A short look at sections, sealed mail, the envelope header and sorting", style = MaterialTheme.typography.bodySmall,
+                     color = p.muted, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
