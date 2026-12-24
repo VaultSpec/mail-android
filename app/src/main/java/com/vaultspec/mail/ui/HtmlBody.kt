@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -64,19 +65,28 @@ fun HtmlBody(messageId: String, html: String, sender: String) {
             }
             Spacer(Modifier.size(Space.md))
         }
-        // White page, like a printed letter: most mail is designed for it, in light and dark mode alike
+        // The letter out of its envelope: a paper sheet the full width of the reader, no frame. Most mail is designed
+        // for a light page, so it stays light in dark mode too; in light mode it is the reader's own paper.
         key(messageId, allowed) {
             AndroidView(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.small)).border(1.dp, p.outline, RoundedCornerShape(Radius.small)),
+                modifier = Modifier.bleed(Space.xl).fillMaxWidth(),
                 factory = { ctx -> lockedWebView(ctx, allowed).apply { loadDataWithBaseURL(null, page(html, allowed), "text/html", "utf-8", null) } },
             )
         }
     }
 }
 
+/** Widens a child past its parent's side padding ([by] on each side), for a full-width sheet inside padded text. */
+private fun Modifier.bleed(by: androidx.compose.ui.unit.Dp) = layout { measurable, constraints ->
+    val extra = by.roundToPx() * 2
+    val width = if (constraints.hasBoundedWidth) constraints.maxWidth + extra else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+}
+
 private fun lockedWebView(ctx: android.content.Context, network: Boolean) = WebView(ctx).apply {
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    setBackgroundColor(AndroidColor.WHITE)
+    setBackgroundColor(AndroidColor.rgb(0xFB, 0xFB, 0xF8))
     isVerticalScrollBarEnabled = false
     with(settings) {
         javaScriptEnabled = false
@@ -119,7 +129,7 @@ private fun page(body: String, network: Boolean): String {
     return """<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src $img; font-src data:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html,body{margin:0;background:#fff;color:#131a2e}body{padding:16px;font:15px/1.55 sans-serif;overflow-wrap:anywhere}
-img{max-width:100%;height:auto}table{max-width:100%!important}a{color:#5b46e5}</style></head><body>$body</body></html>"""
+<style>html,body{margin:0;background:#fbfbf8;color:#16213a}body{padding:4px 12px;font:16px/1.6 sans-serif;overflow-wrap:anywhere}
+img{max-width:100%;height:auto}table{max-width:100%!important}a{color:#24448a}</style></head><body>$body</body></html>"""
 }
 
