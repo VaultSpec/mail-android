@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.Dp
 
 /**
  * The VaultSpec Mail icon (vaultspec-mail web/public/landing/mail.svg): the VaultSpec twelve-bar mark with an
- * envelope cut out, white on the violet tile. Drawn on the icon's 108 grid.
+ * envelope cut out, white on the wax-seal red tile. Drawn on the icon's 108 grid.
  */
 @Composable
 fun MailLogo(size: Dp, modifier: Modifier = Modifier, label: String? = null) {
@@ -29,7 +29,7 @@ fun MailLogo(size: Dp, modifier: Modifier = Modifier, label: String? = null) {
     Canvas(modifier.size(size).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)) {
         val s = this.size.minDimension / 108f
-        drawRoundRect(LogoGradient, size = Size(108 * s, 108 * s), cornerRadius = CornerRadius(24.3f * s))
+        drawRoundRect(LogoRed, size = Size(108 * s, 108 * s), cornerRadius = CornerRadius(24.3f * s))
         // The bars go on their own layer so the envelope clears only them, not the tile
         drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, 108 * s, 108 * s), androidx.compose.ui.graphics.Paint())
         for ((cx, h) in bars) {

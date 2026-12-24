@@ -21,6 +21,10 @@ object Lucide {
             .build()
 
     val Archive: ImageVector by lazy { icon("archive", "M3,3h18a1,1 0 0 1 1,1v3a1,1 0 0 1 -1,1h-18a1,1 0 0 1 -1,-1v-3a1,1 0 0 1 1,-1Z M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8 M10 12h4") }
+    val AtSign: ImageVector by lazy { icon("at-sign", "M8,12a4,4 0 1,0 8,0a4,4 0 1,0 -8,0 M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8") }
+    val Globe: ImageVector by lazy { icon("globe", "M2,12a10,10 0 1,0 20,0a10,10 0 1,0 -20,0 M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20 M2 12h20") }
+    val Settings: ImageVector by lazy { icon("settings", "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M9,12a3,3 0 1,0 6,0a3,3 0 1,0 -6,0") }
+    val ShieldCheck: ImageVector by lazy { icon("shield-check", "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z M9 12l2 2 4-4") }
     val ArrowLeft: ImageVector by lazy { icon("arrow-left", "M0 0m12 19-7-7 7-7 M19 12H5") }
     val Check: ImageVector by lazy { icon("check", "M20 6 9 17l-5-5") }
     val FileText: ImageVector by lazy { icon("file-text", "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z M14 2v5a1 1 0 0 0 1 1h5 M10 9H8 M16 13H8 M16 17H8") }

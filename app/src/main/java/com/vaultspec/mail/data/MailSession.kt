@@ -22,9 +22,14 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import me.vaultspec.account.AccountClient
+import me.vaultspec.account.AccountOfflineException
+import me.vaultspec.account.AccountServerException
+import me.vaultspec.account.NameStatus
 import me.vaultspec.account.AccountSession
 import me.vaultspec.account.SignedIn
 import me.vaultspec.account.VaultSpecAccount
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -116,6 +121,102 @@ class MailSession private constructor(
             val id = res.getValue("id").jsonPrimitive.content
             keys[id] = AddressKey(id, address, priv, true)
         }
+    }
+
+    // ─── Account settings: the same Cloud calls as the web's live/session.ts and account client ─────
+
+    /** What Settings shows of the account. */
+    class AccountInfo(val username: String?, val addresses: List<StoredAddress>, val recoveryEmail: Pair<String, Boolean>?, val twoFactor: Boolean)
+
+    private val cloudBase = com.vaultspec.mail.BuildConfig.CLOUD_BASE_URL.trimEnd('/')
+    private val cloudHttp = okhttp3.OkHttpClient()
+
+    private suspend fun cloudOnce(method: String, path: String, body: JsonObject?): Pair<Int, JsonObject> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val json = "application/json".toMediaType()
+            val payload = body?.toString()?.toRequestBody(json)
+            val request = okhttp3.Request.Builder().url(cloudBase + path)
+                .method(method, payload ?: if (method == "GET" || method == "DELETE") null else "{}".toRequestBody(json))
+                .header("Authorization", "Bearer ${session.accessToken}").build()
+            val response = try { cloudHttp.newCall(request).execute() } catch (e: java.io.IOException) { throw AccountOfflineException() }
+            response.use { r ->
+                r.code to (runCatching { Json.parseToJsonElement(r.body?.string().orEmpty()).jsonObject }.getOrNull() ?: JsonObject(emptyMap()))
+            }
+        }
+
+    /** A Cloud call with this session, renewed once if it expired. */
+    private suspend fun cloud(method: String, path: String, body: JsonObject? = null): JsonObject {
+        var (code, res) = cloudOnce(method, path, body)
+        if (code == 401) { renew(session); cloudOnce(method, path, body).let { code = it.first; res = it.second } }
+        if (code !in 200..299) throw AccountServerException(code, res["error"]?.jsonPrimitive?.contentOrNull ?: "error",
+                                                            res["message"]?.jsonPrimitive?.contentOrNull ?: "Something went wrong. Try again.")
+        return res
+    }
+
+    /** A call through the account library, renewed once if the session expired (a wrong password is not that). */
+    private suspend fun <T> withSession(block: suspend (AccountSession) -> T): T = try { block(session) } catch (e: AccountServerException) {
+        if (e.status != 401 || e.code == "login_failed") throw e
+        block(renew(session))
+    }
+
+    suspend fun accountNow(): AccountInfo {
+        val a = withSession { accounts.account(it) }
+        setAddresses(stored(a).addresses)
+        return AccountInfo(a.username, account.addresses, a.recoveryEmail, a.twoFactorOn)
+    }
+
+    suspend fun checkName(name: String): NameStatus = accounts.checkName(name)
+
+    private fun addressesOf(res: JsonObject) = res.getValue("addresses").jsonArray.map {
+        val o = it.jsonObject
+        StoredAddress(o.getValue("id").jsonPrimitive.content, o.getValue("address").jsonPrimitive.content.lowercase(),
+                      o["active"]?.jsonPrimitive?.booleanOrNull ?: false, o["main"]?.jsonPrimitive?.booleanOrNull ?: false)
+    }
+
+    /** Adds an alias, or turns one back on; its keys are made here right away. */
+    suspend fun addAddress(name: String, domain: String) =
+        setAddresses(addressesOf(cloud("POST", "/v2/addresses", buildJsonObject { put("name", name); put("domain", domain) })))
+
+    suspend fun setMainAddress(id: String) = setAddresses(addressesOf(cloud("POST", "/v2/addresses/$id/main", JsonObject(emptyMap()))))
+
+    /** Off at Cloud, then the Mail server stops taking mail for it. Its old keys stay, so mail already here still opens. */
+    suspend fun turnOffAddress(id: String) = setAddresses(addressesOf(cloud("DELETE", "/v2/addresses/$id")))
+
+    private suspend fun setAddresses(list: List<StoredAddress>): List<StoredAddress> {
+        account = account.copy(addresses = list)
+        persist()
+        // A new alias that the Mail server doesn't know yet gets its keys the next time the account is read
+        try { ensureAddressKeys() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+        retireOffAddresses()
+        return list
+    }
+
+    /** Addresses off at Cloud whose keys still take mail (a turn-off that didn't reach the Mail server): stop them. */
+    private suspend fun retireOffAddresses() {
+        val off = account.addresses.filter { !it.active }.map { it.address }.toSet()
+        for (address in keys.values.filter { it.active && it.address in off }.map { it.address }.toSet()) {
+            try {
+                api.json("POST", "/v1/addresses/${URLEncoder.encode(address, "UTF-8")}/off")
+                for ((id, k) in keys.toMap()) if (k.address == address) keys[id] = AddressKey(k.id, k.address, k.keys, false)
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e /* tried again next time */ }
+        }
+    }
+
+    /** New password; mail and keys stay. Every other device is signed out; this phone gets a new session. */
+    suspend fun changePassword(current: String, new: String) {
+        val full = withSession { accounts.account(it) }
+        session = accounts.changePassword(session, full, current, new)
+        persist()
+    }
+
+    suspend fun setRecoveryEmail(password: String, email: String) {
+        val token = withSession { accounts.reauth(it, password) }
+        cloud("POST", "/v2/recovery-email", buildJsonObject { put("reauthToken", token); put("email", email) })
+    }
+
+    suspend fun verifyRecoveryEmail(code: String): AccountInfo {
+        cloud("POST", "/v2/recovery-email/verify", buildJsonObject { put("code", code) })
+        return accountNow()
     }
 
     /** Signs this phone out: the session ends at Cloud, and the keys and everything stored here are erased. */
