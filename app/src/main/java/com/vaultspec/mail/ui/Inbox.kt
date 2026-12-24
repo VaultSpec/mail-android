@@ -597,12 +597,9 @@ fun MailApp(live: MailSession?, onLeave: suspend () -> Unit) {
                 TourStep("Unopened mail stays sealed",
                          "Mail you haven't opened keeps a band of tint, like the inside of a security envelope. It lifts once you open it.",
                          target = { it["row.unread"] }, before = { drawerOpen(false); openId = null }),
-                TourStep("Who it was sealed for",
-                         "Every message says which of your addresses it was sealed for, how, and that it was opened only on this phone.",
-                         target = { it["env"] }, before = { firstMail()?.let { if (openId != it.id) open(it) } }),
                 TourStep("It always says why",
                          "This line explains why a message is in its section. Not right? Move it once and tick \"Always\", and mail from that sender follows.",
-                         target = { it["why"] }),
+                         target = { it["why"] }, before = { firstMail()?.let { if (openId != it.id) open(it) } }),
                 TourStep("Write a message",
                          "Mail to other VaultSpec addresses is encrypted end to end.",
                          target = { it[if (wide) "compose.side" else "compose.list"] }, before = { if (!wide) openId = null }),
@@ -674,8 +671,6 @@ private fun Drawer(box: MailboxState, place: Place, go: (Place) -> Unit, onCompo
                 Text(a, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                      modifier = Modifier.padding(start = 64.dp, top = Space.xs, end = Space.sm))
             }
-            Text("Your keys were opened on this phone. Messages are decrypted here; the copy kept on the phone stays encrypted.",
-                 style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(start = Space.sm, top = Space.md, end = Space.sm))
         } else {
             Text("Sample mail: every person and message here is made up.", style = MaterialTheme.typography.bodySmall, color = Palette.muted,
                  modifier = Modifier.padding(start = Space.sm, top = Space.md, end = Space.sm))
@@ -871,45 +866,6 @@ private fun MessageRow(m: Message, selected: Boolean, onClick: () -> Unit) {
 
 // ─── Reader ──────────────────────────────────────────────────────────────────
 
-/**
- * The open envelope: its tint settles in from the top edge when a message opens (a fade with reduced motion), and
- * its address window says whose keys this copy is sealed for and how. Wording matches web/src/ui/Reader.tsx.
- */
-@Composable
-private fun EnvelopeHeader(m: Message, mine: List<String>, outgoing: Boolean, e2e: Boolean) {
-    val p = Palette
-    val reduced = reducedMotion()
-    val settle = remember(m.id) { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(m.id) { settle.animateTo(1f, androidx.compose.animation.core.tween(if (reduced) 150 else 600)) }
-    val sealedFor = if (outgoing) m.from.email
-        else m.to.firstOrNull { t -> mine.any { it.equals(t.email, true) } }?.email ?: m.to.firstOrNull()?.email ?: m.from.email
-    val text = buildAnnotatedString {
-        fun b(s: String) = withStyle(SpanStyle(color = p.text, fontWeight = FontWeight.SemiBold)) { append(s) }
-        when {
-            outgoing && e2e -> { append("Sealed for "); b(m.to.joinToString { it.email }); append(" · end-to-end, post-quantum keys") }
-            outgoing -> { append("Your copy sealed for "); b(sealedFor); append(" · sent over TLS to an address outside VaultSpec") }
-            e2e -> { append("Sealed for "); b(sealedFor); append(" · end-to-end, post-quantum keys · opened on this phone") }
-            else -> { append("Sealed for "); b(sealedFor); append(" when it arrived · post-quantum key · opened on this phone") }
-        }
-    }
-    Column {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 60.dp)
-                .securityTint(p.tint, strength = { if (reduced) 0.7f * settle.value else 0.7f }, reveal = { if (reduced) 1f else settle.value })
-                .semantics(mergeDescendants = true) {}
-                .padding(horizontal = Space.lg, vertical = 10.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Box(Modifier.size(20.dp).clip(CircleShape).background(if (e2e) p.seal else p.muted), contentAlignment = Alignment.Center) {
-                Icon(if (e2e) Ph.Lock else Ph.Check, null, Modifier.size(11.dp), tint = p.background)
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = p.muted)
-        }
-        HorizontalDivider(color = p.outline)
-    }
-}
-
 /** Android's "Remove animations" setting: motion becomes short fades. */
 @Composable
 fun reducedMotion(): Boolean {
@@ -939,11 +895,7 @@ private fun Reader(box: MailboxState, m: Message, actions: ReaderActions, onBack
     val section = box.section(placed.sectionId)
     var moving by remember(m.id) { mutableStateOf(false) }
 
-    val outgoing = m.folder == "sent" || m.folder == "drafts"
-    val e2e = if (outgoing) m.to.isNotEmpty() && m.to.all { isVaultSpec(it.email) } else m.e2e
-
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.tourTarget("env")) { EnvelopeHeader(m, box.mine, outgoing, e2e) }
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconButton(onBack) { Icon(Ph.ArrowLeft, "Back to the list", tint = p.text) }
             // The same choices per folder as the web's reader

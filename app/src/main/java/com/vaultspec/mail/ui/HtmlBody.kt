@@ -29,7 +29,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -37,6 +37,18 @@ import java.io.ByteArrayInputStream
 
 /** Senders whose images you chose to load. Held in memory while Mail is open; never written to the phone. */
 private val imagesAllowed = mutableStateListOf<String>()
+
+/**
+ * Mail its sender laid out (tables, colours, images) is drawn for a light page, so it keeps one. A plain note, like most
+ * mail people write, has none of that and reads in the reader's own colours instead.
+ */
+private val DESIGNED = Regex(
+    """<table|<img|\sbgcolor\s*=|\sbackground\s*=|background(-color|-image)?\s*:|<font[^>]*\scolor\s*=|style\s*=\s*["'][^"']*(^|[;\s"'])color\s*:""",
+    RegexOption.IGNORE_CASE,
+)
+internal fun isDesigned(html: String) = DESIGNED.containsMatchIn(html)
+
+private fun hex(c: androidx.compose.ui.graphics.Color) = String.format("#%06X", c.toArgb() and 0xFFFFFF)
 
 private val REMOTE = Regex("""(src|background)\s*=\s*["']?\s*https?:|url\(\s*["']?\s*https?:""", RegexOption.IGNORE_CASE)
 
@@ -65,28 +77,29 @@ fun HtmlBody(messageId: String, html: String, sender: String) {
             }
             Spacer(Modifier.size(Space.md))
         }
-        // The letter out of its envelope: a paper sheet the full width of the reader, no frame. Most mail is designed
-        // for a light page, so it stays light in dark mode too; in light mode it is the reader's own paper.
-        key(messageId, allowed) {
-            AndroidView(
-                modifier = Modifier.bleed(Space.xl).fillMaxWidth(),
-                factory = { ctx -> lockedWebView(ctx, allowed).apply { loadDataWithBaseURL(null, page(html, allowed), "text/html", "utf-8", null) } },
-            )
+        val designed = isDesigned(html)
+        val look = if (designed) PageLook("#FFFFFF", "#16213A", "#24448A", padding = "16px")
+            else PageLook(null, hex(p.body), hex(p.accentText), padding = "0")
+        key(messageId, allowed, designed, p.dark) {
+            val view = Modifier.fillMaxWidth()
+            if (designed) {
+                // A designed message on its own light page: a card inside the margins, the same corners as the app's cards
+                val shape = RoundedCornerShape(Radius.large)
+                androidx.compose.foundation.layout.Box(view.clip(shape).background(androidx.compose.ui.graphics.Color.White).border(1.dp, p.outline, shape)) {
+                    AndroidView(modifier = Modifier.fillMaxWidth(), factory = { ctx -> lockedWebView(ctx, allowed, opaque = true).apply {
+                        loadDataWithBaseURL(null, page(html, allowed, look), "text/html", "utf-8", null) } })
+                }
+            } else {
+                AndroidView(modifier = view, factory = { ctx -> lockedWebView(ctx, allowed, opaque = false).apply {
+                    loadDataWithBaseURL(null, page(html, allowed, look), "text/html", "utf-8", null) } })
+            }
         }
     }
 }
 
-/** Widens a child past its parent's side padding ([by] on each side), for a full-width sheet inside padded text. */
-private fun Modifier.bleed(by: androidx.compose.ui.unit.Dp) = layout { measurable, constraints ->
-    val extra = by.roundToPx() * 2
-    val width = if (constraints.hasBoundedWidth) constraints.maxWidth + extra else constraints.maxWidth
-    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
-}
-
-private fun lockedWebView(ctx: android.content.Context, network: Boolean) = WebView(ctx).apply {
+private fun lockedWebView(ctx: android.content.Context, network: Boolean, opaque: Boolean) = WebView(ctx).apply {
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    setBackgroundColor(AndroidColor.rgb(0xFB, 0xFB, 0xF8))
+    setBackgroundColor(if (opaque) AndroidColor.WHITE else AndroidColor.TRANSPARENT)
     isVerticalScrollBarEnabled = false
     with(settings) {
         javaScriptEnabled = false
@@ -124,12 +137,15 @@ private fun lockedWebView(ctx: android.content.Context, network: Boolean) = WebV
     }
 }
 
-private fun page(body: String, network: Boolean): String {
+/** The page's colours: a designed message's own light page, or the reader's colours (no background) for a plain note. */
+private class PageLook(val background: String?, val text: String, val link: String, val padding: String)
+
+private fun page(body: String, network: Boolean, look: PageLook): String {
     val img = if (network) "data: https:" else "data:"
     return """<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src $img; font-src data:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html,body{margin:0;background:#fbfbf8;color:#16213a}body{padding:4px 12px;font:16px/1.6 sans-serif;overflow-wrap:anywhere}
-img{max-width:100%;height:auto}table{max-width:100%!important}a{color:#24448a}</style></head><body>$body</body></html>"""
+<style>html,body{margin:0;background:${look.background ?: "transparent"};color:${look.text}}body{padding:${look.padding};font:16px/1.6 sans-serif;overflow-wrap:anywhere}
+img{max-width:100%;height:auto}table{max-width:100%!important}a{color:${look.link}}</style></head><body>$body</body></html>"""
 }
 
